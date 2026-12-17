@@ -116,6 +116,7 @@ export interface WaveVideo {
   trackTitle: string;
   artistName: string;
   artistAvatarUrl?: string;
+  artistAvatarMediaId?: string;
   creatorId?: string;
   videoUrl: string;
   videoMediaId?: string;

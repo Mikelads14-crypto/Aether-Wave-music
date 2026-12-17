@@ -19,7 +19,7 @@ import { AddToPlaylistModal } from './components/AddToPlaylistModal';
 import { ArtistProfileModal } from './components/ArtistProfileModal';
 import { AuthGate } from './components/AuthGate';
 import { Track, Album, Artist } from './types/music';
-import { Radio, AlertTriangle, X } from 'lucide-react';
+import { Radio, AlertTriangle, X, RefreshCw, UploadCloud } from 'lucide-react';
 
 interface ErrorBoundaryState {
   hasError: boolean;
@@ -79,6 +79,12 @@ function MainApp() {
     followedArtistIds,
     syncError,
     clearSyncError,
+    isLocalOnlySession,
+    isSyncing,
+    unsyncedOwnedCount,
+    legacyLocalCount,
+    syncNow,
+    claimAndSyncLegacyLocal,
   } = useMusic();
   const [currentTab, setCurrentTab] = useState<string>('explore');
   const [isPublishOpen, setIsPublishOpen] = useState(false);
@@ -232,19 +238,79 @@ function MainApp() {
         {syncError && (
           <div
             role="status"
-            className="mb-5 flex items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-amber-950/50 border border-amber-800/70 text-amber-200 text-xs"
+            className="mb-5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-amber-950/50 border border-amber-800/70 text-amber-200 text-xs"
+          >
+            <div className="flex items-start sm:items-center gap-2 min-w-0">
+              <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5 sm:mt-0" />
+              <span className="break-words">{syncError}</span>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+              {!isLocalOnlySession && (
+                <button
+                  type="button"
+                  onClick={() => void syncNow()}
+                  disabled={isSyncing}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-100 font-semibold transition-colors disabled:opacity-60"
+                >
+                  <RefreshCw className={`w-3 h-3 ${isSyncing ? 'animate-spin' : ''}`} />
+                  <span>{isSyncing ? 'Syncing...' : 'Retry Sync'}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={clearSyncError}
+                aria-label="Dismiss message"
+                className="p-1 text-amber-300/80 hover:text-amber-100 rounded transition-colors shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {!syncError && !isLocalOnlySession && unsyncedOwnedCount > 0 && (
+          <div
+            role="status"
+            className="mb-5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-amber-950/40 border border-amber-800/60 text-amber-200 text-xs"
           >
             <div className="flex items-center gap-2 min-w-0">
-              <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
-              <span className="truncate">{syncError}</span>
+              <UploadCloud className="w-4 h-4 text-amber-400 shrink-0" />
+              <span>
+                {unsyncedOwnedCount} {unsyncedOwnedCount === 1 ? 'item is' : 'items are'} saved only
+                on this device and not yet visible to other accounts.
+              </span>
             </div>
             <button
               type="button"
-              onClick={clearSyncError}
-              aria-label="Dismiss message"
-              className="p-1 text-amber-300/80 hover:text-amber-100 rounded transition-colors shrink-0"
+              onClick={() => void syncNow()}
+              disabled={isSyncing}
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-neutral-950 font-bold transition-colors shrink-0 disabled:opacity-60 ml-auto"
             >
-              <X className="w-3.5 h-3.5" />
+              <RefreshCw className={`w-3 h-3 ${isSyncing ? 'animate-spin' : ''}`} />
+              <span>{isSyncing ? 'Syncing...' : 'Sync Now'}</span>
+            </button>
+          </div>
+        )}
+
+        {!isLocalOnlySession && legacyLocalCount > 0 && (
+          <div
+            role="status"
+            className="mb-5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-cyan-950/40 border border-cyan-800/60 text-cyan-100 text-xs"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <UploadCloud className="w-4 h-4 text-cyan-400 shrink-0" />
+              <span>
+                Found {legacyLocalCount} older local-only{' '}
+                {legacyLocalCount === 1 ? 'release' : 'releases'} created before signing in.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => void claimAndSyncLegacyLocal()}
+              disabled={isSyncing}
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-neutral-950 font-bold transition-colors shrink-0 disabled:opacity-60 ml-auto"
+            >
+              <span>{isSyncing ? 'Publishing...' : 'Publish to My Account'}</span>
             </button>
           </div>
         )}

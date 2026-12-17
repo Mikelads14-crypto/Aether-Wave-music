@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useMusic } from '../context/MusicContext';
 import { ArtistAvatar, Artwork } from './MediaFallback';
 import { Album, Track } from '../types/music';
-import { Radio, PlusCircle, LogOut, Search, X, Play, Pause, Disc, Layers, Users } from 'lucide-react';
+import { Radio, PlusCircle, LogOut, Search, X, Play, Pause, Disc, Layers, Users, RefreshCw } from 'lucide-react';
 
 interface HeaderProps {
   currentTab: string;
@@ -42,6 +42,10 @@ export const Header: React.FC<HeaderProps> = ({
     getFollowerCount,
     isExplicitFilterClean,
     setIsExplicitFilterClean,
+    isLocalOnlySession,
+    isSyncing,
+    unsyncedOwnedCount,
+    syncNow,
   } = useMusic();
 
   const [isSearchOpen, setIsSearchOpen] = useState(false);
@@ -478,10 +482,32 @@ export const Header: React.FC<HeaderProps> = ({
 
           {user && (
             <div className="flex items-center gap-1.5 pl-2 border-l border-neutral-800 shrink-0">
+              {!isLocalOnlySession && (
+                <button
+                  type="button"
+                  onClick={() => void syncNow()}
+                  disabled={isSyncing}
+                  title={
+                    isSyncing
+                      ? 'Syncing account and catalog...'
+                      : unsyncedOwnedCount > 0
+                      ? `Sync now (${unsyncedOwnedCount} local ${unsyncedOwnedCount === 1 ? 'item' : 'items'} waiting to share)`
+                      : 'Sync account & catalog'
+                  }
+                  aria-label="Sync account and catalog"
+                  className={`p-1.5 rounded-md hover:bg-neutral-800 transition-colors shrink-0 disabled:opacity-60 ${
+                    unsyncedOwnedCount > 0
+                      ? 'text-amber-400 hover:text-amber-300'
+                      : 'text-neutral-400 hover:text-cyan-400'
+                  }`}
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
+                </button>
+              )}
               <button
                 type="button"
                 onClick={onOpenMyProfile}
-                title={`Open artist profile (${displayName})`}
+                title={`Open artist profile (${displayName}${user.email ? ` · ${user.email}` : ''})`}
                 className="w-8 h-8 rounded-full overflow-hidden border border-neutral-700 hover:border-cyan-400 transition-colors shrink-0"
               >
                 <ArtistAvatar src={avatarSrc} name={displayName} className="w-full h-full rounded-full" />

@@ -10,7 +10,8 @@ interface AddToPlaylistModalProps {
 }
 
 export const AddToPlaylistModal: React.FC<AddToPlaylistModalProps> = ({ track, onClose }) => {
-  const { playlists, addTrackToPlaylist, createPlaylist } = useMusic();
+  const { playlists, canManageContent, addTrackToPlaylist, createPlaylist } = useMusic();
+  const ownedPlaylists = playlists.filter((p) => canManageContent(p.creatorId));
   const [newTitle, setNewTitle] = useState('');
   const [isCreating, setIsCreating] = useState(false);
   const [addedPlaylists, setAddedPlaylists] = useState<Set<string>>(new Set());
@@ -61,12 +62,12 @@ export const AddToPlaylistModal: React.FC<AddToPlaylistModalProps> = ({ track, o
         </p>
 
         <div className="space-y-1.5 max-h-48 overflow-y-auto custom-scrollbar pr-1">
-          {playlists.length === 0 ? (
+          {ownedPlaylists.length === 0 ? (
             <div className="p-4 text-center rounded-lg border border-dashed border-neutral-800 text-xs text-neutral-500">
-              No playlists yet. Create your first one below.
+              No personal playlists yet. Create your first one below.
             </div>
           ) : (
-            playlists.map((pl) => {
+            ownedPlaylists.map((pl) => {
               const alreadyHas = pl.trackIds.includes(track.id) || addedPlaylists.has(pl.id);
               return (
                 <button

@@ -12,6 +12,7 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({ onOpenTrackDetails
   const {
     playlists,
     tracks,
+    canManageContent,
     createPlaylist,
     removeTrackFromPlaylist,
     playPlaylist,
@@ -26,6 +27,7 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({ onOpenTrackDetails
 
   const selectedPlaylist =
     playlists.find((p) => p.id === selectedPlaylistId) || playlists[0] || null;
+  const canEditSelected = selectedPlaylist ? canManageContent(selectedPlaylist.creatorId) : false;
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -88,7 +90,7 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({ onOpenTrackDetails
           {/* Playlists Sidebar */}
           <div className="lg:col-span-4 space-y-3">
             <span className="text-xs font-mono uppercase text-neutral-400 font-semibold px-1">
-              Your Playlists ({playlists.length})
+              Playlists ({playlists.length})
             </span>
 
             <div className="space-y-2">
@@ -233,14 +235,16 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({ onOpenTrackDetails
                         >
                           <Play className="w-3.5 h-3.5 fill-current" />
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => removeTrackFromPlaylist(selectedPlaylist.id, track.id)}
-                          className="p-1.5 text-neutral-500 hover:text-red-400 transition-colors"
-                          title="Remove from playlist"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        {canEditSelected && (
+                          <button
+                            type="button"
+                            onClick={() => removeTrackFromPlaylist(selectedPlaylist.id, track.id)}
+                            className="p-1.5 text-neutral-500 hover:text-red-400 transition-colors"
+                            title="Remove from playlist"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                       </div>
                     </div>
                   ))}

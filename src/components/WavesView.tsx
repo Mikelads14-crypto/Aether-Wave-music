@@ -21,6 +21,7 @@ interface WavesViewProps {
 
 export const WavesView: React.FC<WavesViewProps> = ({ onOpenPublish }) => {
   const {
+    user,
     waves,
     addWaveVideo,
     incrementWaveView,
@@ -123,7 +124,8 @@ export const WavesView: React.FC<WavesViewProps> = ({ onOpenPublish }) => {
         trackTitle: track.title,
         artistName: track.artistName,
         artistAvatarUrl: track.artistAvatarUrl,
-        creatorId: track.creatorId,
+        artistAvatarMediaId: track.artistAvatarMediaId,
+        creatorId: user?.uid || track.creatorId,
         videoUrl: videoPreviewUrl,
         coverUrl: track.coverUrl,
         coverMediaId: track.coverMediaId,

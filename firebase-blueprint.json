@@ -139,6 +139,31 @@
         "createdAt": { "type": "string", "maxLength": 60 }
       },
       "required": ["followerId", "artistId"]
+    },
+    "wave": {
+      "title": "Song Wave Video",
+      "description": "Short vertical visualizer video (up to 60 seconds) linked to a published track (metadata only; video blobs stay local unless Firebase Storage is enabled)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "trackId": { "type": "string", "maxLength": 128 },
+        "trackTitle": { "type": "string", "maxLength": 100 },
+        "artistName": { "type": "string", "maxLength": 100 },
+        "artistAvatarUrl": { "type": "string", "maxLength": 500 },
+        "artistAvatarMediaId": { "type": "string", "maxLength": 128 },
+        "creatorId": { "type": "string", "maxLength": 128 },
+        "videoUrl": { "type": "string", "maxLength": 500 },
+        "videoMediaId": { "type": "string", "maxLength": 128 },
+        "coverUrl": { "type": "string", "maxLength": 500 },
+        "coverMediaId": { "type": "string", "maxLength": 128 },
+        "duration": { "type": "number" },
+        "caption": { "type": "string", "maxLength": 300 },
+        "likes": { "type": "number" },
+        "views": { "type": "number" },
+        "isExplicit": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 60 }
+      },
+      "required": ["trackId", "trackTitle", "artistName", "creatorId", "duration", "likes", "views", "isExplicit"]
     }
   },
   "firestore": {
@@ -165,6 +190,10 @@
     "/follows/{followId}": {
       "schema": "follow",
       "description": "User-to-artist follow relationships"
+    },
+    "/waves/{waveId}": {
+      "schema": "wave",
+      "description": "Public short-form Song Wave videos attached to published tracks"
     }
   }
 }

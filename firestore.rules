@@ -38,11 +38,21 @@ service cloud.firestore {
       return resource.data;
     }
 
-    // TRACK RULES
+    // TRACK RULES (public catalog, no PII)
     function isValidTrack(data) {
       return data.keys().hasAll([
                'title', 'artistName', 'creatorId', 'releaseType',
                'aiTool', 'isExplicit', 'playCount', 'voteCount', 'status'
+             ]) &&
+             data.keys().hasOnly([
+               'id', 'title', 'artistName', 'artistAvatarUrl', 'artistAvatarMediaId',
+               'aboutArtist', 'creatorId', 'releaseType', 'albumId', 'albumTitle',
+               'discNumber', 'discTitle', 'trackNumber', 'edition', 'isDeluxe',
+               'isBonusTrack', 'coverUrl', 'coverMediaId', 'galleryImages',
+               'galleryMediaIds', 'audioUrl', 'audioMediaId', 'videoUrl',
+               'videoMediaId', 'videoDuration', 'genre', 'aiTool', 'prompt',
+               'description', 'isExplicit', 'playCount', 'voteCount', 'duration',
+               'scheduledReleaseDate', 'status', 'createdAt'
              ]) &&
              data.title is string && data.title.size() > 0 && data.title.size() <= 100 &&
              data.artistName is string && data.artistName.size() > 0 && data.artistName.size() <= 100 &&
@@ -90,10 +100,11 @@ service cloud.firestore {
                     incoming().creatorId == request.auth.uid &&
                     incoming().playCount == 0 &&
                     incoming().voteCount == 0;
-      allow update: if isSignedIn() && isValidId(trackId) && (
+      allow update: if isSignedIn() && isValidId(trackId) && isValidTrack(incoming()) && (
         (existing().creatorId == request.auth.uid &&
-         isValidTrack(incoming()) &&
-         incoming().creatorId == existing().creatorId) ||
+         incoming().creatorId == existing().creatorId &&
+         incoming().playCount == existing().playCount &&
+         incoming().voteCount == existing().voteCount) ||
         (incoming().diff(existing()).affectedKeys().hasOnly(['playCount']) &&
          incoming().playCount == existing().playCount + 1) ||
         (incoming().diff(existing()).affectedKeys().hasOnly(['voteCount']) &&
@@ -103,11 +114,19 @@ service cloud.firestore {
       allow delete: if isSignedIn() && isValidId(trackId) && existing().creatorId == request.auth.uid;
     }
 
-    // ALBUM / EP / DELUXE RULES
+    // ALBUM / EP / DELUXE RULES (public catalog, no PII)
     function isValidAlbum(data) {
       return data.keys().hasAll([
                'title', 'artistName', 'creatorId', 'releaseType',
                'aiTool', 'isExplicit', 'status'
+             ]) &&
+             data.keys().hasOnly([
+               'id', 'title', 'artistName', 'artistAvatarUrl', 'artistAvatarMediaId',
+               'aboutArtist', 'creatorId', 'releaseType', 'edition', 'isDeluxe',
+               'parentAlbumId', 'coverUrl', 'coverMediaId', 'galleryImages',
+               'galleryMediaIds', 'discs', 'genre', 'aiTool', 'description',
+               'isExplicit', 'tracksCount', 'totalPlays', 'totalVotes', 'trackIds',
+               'scheduledReleaseDate', 'status', 'createdAt'
              ]) &&
              data.title is string && data.title.size() > 0 && data.title.size() <= 100 &&
              data.artistName is string && data.artistName.size() > 0 && data.artistName.size() <= 100 &&
@@ -133,7 +152,9 @@ service cloud.firestore {
              isOptString(data, 'description', 2000) &&
              isOptNumber(data, 'tracksCount') &&
              isOptNumber(data, 'totalPlays') &&
+             (!('totalPlays' in data) || data.totalPlays >= 0) &&
              isOptNumber(data, 'totalVotes') &&
+             (!('totalVotes' in data) || data.totalVotes >= 0) &&
              isOptString(data, 'scheduledReleaseDate', 60) &&
              isOptString(data, 'createdAt', 60);
     }
@@ -143,16 +164,23 @@ service cloud.firestore {
       allow create: if isSignedIn() &&
                     isValidId(albumId) &&
                     isValidAlbum(incoming()) &&
-                    incoming().creatorId == request.auth.uid;
-      allow update: if isSignedIn() && isValidId(albumId) && (
+                    incoming().creatorId == request.auth.uid &&
+                    (!('totalPlays' in incoming()) || incoming().totalPlays == 0) &&
+                    (!('totalVotes' in incoming()) || incoming().totalVotes == 0);
+      allow update: if isSignedIn() && isValidId(albumId) && isValidAlbum(incoming()) && (
         (existing().creatorId == request.auth.uid &&
-         isValidAlbum(incoming()) &&
          incoming().creatorId == existing().creatorId) ||
         (incoming().diff(existing()).affectedKeys().hasOnly(['totalPlays']) &&
-         incoming().totalPlays == existing().totalPlays + 1) ||
+         incoming().totalPlays is number &&
+         ((!('totalPlays' in existing()) && incoming().totalPlays == 1) ||
+          (('totalPlays' in existing()) && incoming().totalPlays == existing().totalPlays + 1))) ||
         (incoming().diff(existing()).affectedKeys().hasOnly(['totalVotes']) &&
-         (incoming().totalVotes == existing().totalVotes + 1 ||
-          (incoming().totalVotes == existing().totalVotes - 1 && incoming().totalVotes >= 0)))
+         incoming().totalVotes is number &&
+         incoming().totalVotes >= 0 &&
+         ((!('totalVotes' in existing()) && incoming().totalVotes == 1) ||
+          (('totalVotes' in existing()) &&
+           (incoming().totalVotes == existing().totalVotes + 1 ||
+            incoming().totalVotes == existing().totalVotes - 1))))
       );
       allow delete: if isSignedIn() && isValidId(albumId) && existing().creatorId == request.auth.uid;
     }
@@ -160,6 +188,11 @@ service cloud.firestore {
     // PUBLIC ARTIST PROFILE RULES (no PII)
     function isValidArtist(data) {
       return data.keys().hasAll(['id', 'name', 'aboutArtist']) &&
+             data.keys().hasOnly([
+               'id', 'name', 'handle', 'avatarUrl', 'avatarMediaId',
+               'headerUrl', 'headerMediaId', 'aboutArtist', 'genre',
+               'galleryImages', 'galleryMediaIds', 'followerCount', 'updatedAt'
+             ]) &&
              data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
              data.name is string && data.name.size() > 0 && data.name.size() <= 100 &&
              data.aboutArtist is string && data.aboutArtist.size() <= 1500 &&
@@ -184,9 +217,8 @@ service cloud.firestore {
                     isValidArtist(incoming()) &&
                     incoming().id == request.auth.uid &&
                     (!('followerCount' in incoming()) || incoming().followerCount == 0);
-      allow update: if isSignedIn() && isValidId(artistId) && (
+      allow update: if isSignedIn() && isValidId(artistId) && isValidArtist(incoming()) && (
         (artistId == request.auth.uid &&
-         isValidArtist(incoming()) &&
          incoming().id == existing().id &&
          (!('followerCount' in incoming())
            ? !('followerCount' in existing())
@@ -205,9 +237,66 @@ service cloud.firestore {
       allow delete: if isSignedIn() && isValidId(artistId) && artistId == request.auth.uid;
     }
 
+    // SONG WAVE VIDEO RULES (public short-form visualizers <= 60s, no PII)
+    function isValidWave(data) {
+      return data.keys().hasAll([
+               'trackId', 'trackTitle', 'artistName', 'creatorId',
+               'duration', 'likes', 'views', 'isExplicit'
+             ]) &&
+             data.keys().hasOnly([
+               'id', 'trackId', 'trackTitle', 'artistName', 'artistAvatarUrl',
+               'artistAvatarMediaId', 'creatorId', 'videoUrl', 'videoMediaId',
+               'coverUrl', 'coverMediaId', 'duration', 'caption', 'likes',
+               'views', 'isExplicit', 'createdAt'
+             ]) &&
+             data.trackId is string && data.trackId.size() > 0 && data.trackId.size() <= 128 &&
+             data.trackTitle is string && data.trackTitle.size() > 0 && data.trackTitle.size() <= 100 &&
+             data.artistName is string && data.artistName.size() > 0 && data.artistName.size() <= 100 &&
+             data.creatorId is string && data.creatorId.size() > 0 && data.creatorId.size() <= 128 &&
+             data.duration is number && data.duration >= 0 && data.duration <= 60 &&
+             data.likes is number && data.likes >= 0 &&
+             data.views is number && data.views >= 0 &&
+             data.isExplicit is bool &&
+             isOptString(data, 'id', 128) &&
+             isOptString(data, 'artistAvatarUrl', 500) &&
+             isOptString(data, 'artistAvatarMediaId', 128) &&
+             isOptString(data, 'videoUrl', 500) &&
+             isOptString(data, 'videoMediaId', 128) &&
+             isOptString(data, 'coverUrl', 500) &&
+             isOptString(data, 'coverMediaId', 128) &&
+             isOptString(data, 'caption', 300) &&
+             isOptString(data, 'createdAt', 60);
+    }
+
+    match /waves/{waveId} {
+      allow read: if true;
+      allow create: if isSignedIn() &&
+                    isValidId(waveId) &&
+                    isValidWave(incoming()) &&
+                    incoming().creatorId == request.auth.uid &&
+                    incoming().likes == 0 &&
+                    incoming().views == 0;
+      allow update: if isSignedIn() && isValidId(waveId) && isValidWave(incoming()) && (
+        (existing().creatorId == request.auth.uid &&
+         incoming().creatorId == existing().creatorId &&
+         incoming().likes == existing().likes &&
+         incoming().views == existing().views) ||
+        (incoming().diff(existing()).affectedKeys().hasOnly(['views']) &&
+         incoming().views == existing().views + 1) ||
+        (incoming().diff(existing()).affectedKeys().hasOnly(['likes']) &&
+         (incoming().likes == existing().likes + 1 ||
+          (incoming().likes == existing().likes - 1 && incoming().likes >= 0)))
+      );
+      allow delete: if isSignedIn() && isValidId(waveId) && existing().creatorId == request.auth.uid;
+    }
+
     // PLAYLIST RULES
     function isValidPlaylist(data) {
       return data.keys().hasAll(['title', 'creatorId', 'isPublic']) &&
+             data.keys().hasOnly([
+               'id', 'title', 'description', 'creatorId', 'creatorName',
+               'coverUrl', 'coverMediaId', 'trackIds', 'isPublic', 'createdAt'
+             ]) &&
              data.title is string && data.title.size() > 0 && data.title.size() <= 100 &&
              data.creatorId is string && data.creatorId.size() > 0 && data.creatorId.size() <= 128 &&
              data.isPublic is bool &&
@@ -229,30 +318,33 @@ service cloud.firestore {
                     incoming().creatorId == request.auth.uid;
       allow update: if isSignedIn() &&
                     isValidId(playlistId) &&
-                    existing().creatorId == request.auth.uid &&
                     isValidPlaylist(incoming()) &&
+                    existing().creatorId == request.auth.uid &&
                     incoming().creatorId == existing().creatorId;
       allow delete: if isSignedIn() && isValidId(playlistId) && existing().creatorId == request.auth.uid;
     }
 
-    // VOTE RULES
-    function isValidVote(data) {
+    // VOTE RULES (scoped strictly to the voter)
+    function isValidVote(data, voteId) {
       return data.keys().hasAll(['trackId', 'userId']) &&
+             data.keys().hasOnly(['trackId', 'userId', 'createdAt']) &&
              data.trackId is string && data.trackId.size() > 0 && data.trackId.size() <= 128 &&
              data.userId is string && data.userId.size() > 0 && data.userId.size() <= 128 &&
+             voteId == data.userId + '_' + data.trackId &&
              isOptString(data, 'createdAt', 60);
     }
 
     match /votes/{voteId} {
-      allow read: if isSignedIn();
+      allow read: if isSignedIn() && resource.data.userId == request.auth.uid;
       allow create: if isSignedIn() &&
                     isValidId(voteId) &&
-                    isValidVote(incoming()) &&
+                    isValidVote(incoming(), voteId) &&
                     incoming().userId == request.auth.uid;
+      allow update: if false;
       allow delete: if isSignedIn() && isValidId(voteId) && existing().userId == request.auth.uid;
     }
 
-    // FOLLOW RULES
+    // FOLLOW RULES (scoped strictly to follower or followed artist)
     function isValidFollow(data, followId) {
       return data.keys().hasAll(['followerId', 'artistId']) &&
              data.keys().hasOnly(['followerId', 'artistId', 'createdAt']) &&
@@ -264,7 +356,9 @@ service cloud.firestore {
     }
 
     match /follows/{followId} {
-      allow read: if isSignedIn();
+      allow read: if isSignedIn() &&
+                  (resource.data.followerId == request.auth.uid ||
+                   resource.data.artistId == request.auth.uid);
       allow create: if isSignedIn() &&
                     isValidId(followId) &&
                     isValidFollow(incoming(), followId) &&

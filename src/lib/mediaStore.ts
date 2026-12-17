@@ -82,13 +82,53 @@ function readBlobAsDataUrl(blob: Blob, forcedMime?: string): Promise<string> {
   });
 }
 
+const IDB_TIMEOUT_MS = 4000;
+
+function raceTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        resolve(fallback);
+      }
+    }, ms);
+    promise.then(
+      (val) => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          resolve(val);
+        }
+      },
+      () => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          resolve(fallback);
+        }
+      }
+    );
+  });
+}
+
 function openMediaDb(): Promise<IDBDatabase> {
   if (dbPromise) return dbPromise;
   dbPromise = new Promise((resolve, reject) => {
     if (typeof indexedDB === 'undefined') {
+      dbPromise = null;
       reject(new Error('IndexedDB unavailable'));
       return;
     }
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        dbPromise = null;
+        reject(new Error('IndexedDB open timed out'));
+      }
+    }, IDB_TIMEOUT_MS);
+
     const request = indexedDB.open(DB_NAME, DB_VERSION);
     request.onupgradeneeded = () => {
       const db = request.result;
@@ -96,10 +136,28 @@ function openMediaDb(): Promise<IDBDatabase> {
         db.createObjectStore(STORE_NAME);
       }
     };
-    request.onsuccess = () => resolve(request.result);
+    request.onsuccess = () => {
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
+        resolve(request.result);
+      }
+    };
+    request.onblocked = () => {
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
+        dbPromise = null;
+        reject(new Error('IndexedDB open blocked'));
+      }
+    };
     request.onerror = () => {
-      dbPromise = null;
-      reject(request.error || new Error('Failed to open media DB'));
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
+        dbPromise = null;
+        reject(request.error || new Error('Failed to open media DB'));
+      }
     };
   });
   return dbPromise;
@@ -109,13 +167,23 @@ async function putEntry(id: string, entry: StoredMediaEntry): Promise<void> {
   try {
     const db = await openMediaDb();
     await new Promise<void>((resolve, reject) => {
+      let settled = false;
+      const done = (err?: unknown) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (err) reject(err);
+        else resolve();
+      };
+      const timer = setTimeout(() => done(), IDB_TIMEOUT_MS);
       const tx = db.transaction(STORE_NAME, 'readwrite');
       tx.objectStore(STORE_NAME).put(entry, id);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
+      tx.oncomplete = () => done();
+      tx.onabort = () => done(tx.error || new Error('IndexedDB transaction aborted'));
+      tx.onerror = () => done(tx.error || new Error('IndexedDB write failed'));
     });
   } catch {
-    // Keep active-session cache (and localStorage fallback for images) if IDB is blocked
+    // Keep active-session cache (and localStorage fallback for images) if IDB is blocked or full
   }
 }
 
@@ -140,13 +208,21 @@ export async function fileToImageDataUrl(
   }
 
   return new Promise<string>((resolve) => {
+    let settled = false;
+    const finish = (val: string) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(val);
+    };
+    const timer = setTimeout(() => finish(rawDataUrl), 8000);
     const img = new Image();
     img.onload = () => {
       try {
         const srcW = img.naturalWidth || img.width;
         const srcH = img.naturalHeight || img.height;
         if (!srcW || !srcH) {
-          resolve(rawDataUrl);
+          finish(rawDataUrl);
           return;
         }
 
@@ -159,7 +235,7 @@ export async function fileToImageDataUrl(
         canvas.height = targetH;
         const ctx = canvas.getContext('2d');
         if (!ctx) {
-          resolve(rawDataUrl);
+          finish(rawDataUrl);
           return;
         }
 
@@ -177,15 +253,15 @@ export async function fileToImageDataUrl(
         ctx.drawImage(img, 0, 0, targetW, targetH);
         const compressed = canvas.toDataURL(outputMime, quality);
         if (compressed && compressed.startsWith('data:image/')) {
-          resolve(compressed);
+          finish(compressed);
         } else {
-          resolve(rawDataUrl);
+          finish(rawDataUrl);
         }
       } catch {
-        resolve(rawDataUrl);
+        finish(rawDataUrl);
       }
     };
-    img.onerror = () => resolve(rawDataUrl);
+    img.onerror = () => finish(rawDataUrl);
     img.src = rawDataUrl;
   });
 }
@@ -215,13 +291,17 @@ export async function saveMediaBlob(id: string, blob: Blob): Promise<string> {
   const url = existing || URL.createObjectURL(blob);
   memoryCache.set(id, url);
 
-  try {
-    const buffer = await blob.arrayBuffer();
-    await putEntry(id, { kind: 'binary', buffer, type: blob.type || '' });
-  } catch {
-    await putEntry(id, blob);
-  }
+  // Persist to IndexedDB with a bounded wait so large files never block cloud publishing
+  const persistPromise = (async () => {
+    try {
+      const buffer = await blob.arrayBuffer();
+      await putEntry(id, { kind: 'binary', buffer, type: blob.type || '' });
+    } catch {
+      await putEntry(id, blob);
+    }
+  })();
 
+  await raceTimeout(persistPromise, 2500, undefined);
   return url;
 }
 
@@ -236,12 +316,17 @@ export async function getMediaBlobUrl(id?: string): Promise<string> {
 
   try {
     const db = await openMediaDb();
-    const entry = await new Promise<StoredMediaEntry | undefined>((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, 'readonly');
-      const req = tx.objectStore(STORE_NAME).get(id);
-      req.onsuccess = () => resolve(req.result as StoredMediaEntry | undefined);
-      req.onerror = () => reject(req.error);
-    });
+    const entry = await raceTimeout(
+      new Promise<StoredMediaEntry | undefined>((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, 'readonly');
+        const req = tx.objectStore(STORE_NAME).get(id);
+        req.onsuccess = () => resolve(req.result as StoredMediaEntry | undefined);
+        tx.onabort = () => reject(tx.error || new Error('IndexedDB read aborted'));
+        req.onerror = () => reject(req.error);
+      }),
+      IDB_TIMEOUT_MS,
+      undefined
+    );
     if (!entry) return '';
 
     if (typeof entry === 'object' && 'kind' in entry) {
