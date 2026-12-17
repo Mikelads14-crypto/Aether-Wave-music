@@ -1,25 +1,36 @@
 import React from 'react';
 import { useMusic } from '../context/MusicContext';
-import { Radio, PlusCircle, ShieldAlert, Sparkles, LogIn, LogOut, CheckCircle2, Video } from 'lucide-react';
+import { ArtistAvatar } from './MediaFallback';
+import { Radio, PlusCircle, LogOut } from 'lucide-react';
 
 interface HeaderProps {
   currentTab: string;
   setCurrentTab: (tab: string) => void;
   onOpenPublish: () => void;
+  onOpenMyProfile?: () => void;
 }
 
-export const Header: React.FC<HeaderProps> = ({ currentTab, setCurrentTab, onOpenPublish }) => {
-  const { 
-    user, 
-    signInWithGoogle, 
-    logout, 
-    isExplicitFilterClean, 
-    setIsExplicitFilterClean 
+export const Header: React.FC<HeaderProps> = ({
+  currentTab,
+  setCurrentTab,
+  onOpenPublish,
+  onOpenMyProfile,
+}) => {
+  const {
+    user,
+    logout,
+    artistProfiles,
+    isExplicitFilterClean,
+    setIsExplicitFilterClean,
   } = useMusic();
+
+  const myProfile = user ? artistProfiles[user.uid] : undefined;
+  const displayName = myProfile?.name || user?.displayName || user?.email || 'Creator';
+  const avatarSrc = myProfile?.avatarUrl || user?.photoURL || '';
 
   const navLinks = [
     { id: 'explore', label: 'Explore' },
-    { id: 'waves', label: 'Waves (Shorts)' },
+    { id: 'waves', label: 'Waves' },
     { id: 'charts', label: 'Charts' },
     { id: 'audiomod', label: 'AudioMod' },
     { id: 'playlists', label: 'Playlists' },
@@ -28,11 +39,12 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, setCurrentTab, onOpe
 
   return (
     <header className="sticky top-0 z-40 bg-neutral-950/90 backdrop-blur-md border-b border-neutral-800/80 px-4 sm:px-6 py-3.5 transition-colors">
-      <div className="max-w-7xl mx-auto flex items-center justify-between gap-6 sm:gap-8">
-        {/* Zone 1: Brand Wordmark (Single text element in display face) */}
-        <div 
+      <div className="max-w-7xl mx-auto flex items-center justify-between gap-4 sm:gap-6">
+        {/* Zone 1: Brand Wordmark */}
+        <button
+          type="button"
           onClick={() => setCurrentTab('explore')}
-          className="flex items-center gap-2.5 cursor-pointer whitespace-nowrap shrink-0 group"
+          className="flex items-center gap-2.5 cursor-pointer whitespace-nowrap shrink-0 group text-left"
         >
           <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-cyan-500 to-violet-600 flex items-center justify-center shadow-lg shadow-cyan-500/20 group-hover:shadow-cyan-500/40 transition-shadow">
             <Radio className="w-4 h-4 text-white" />
@@ -40,15 +52,13 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, setCurrentTab, onOpe
           <span className="text-xl font-bold tracking-tight text-white group-hover:text-cyan-400 transition-colors">
             AetherWave
           </span>
-          <span className="text-[11px] font-mono uppercase px-1.5 py-0.5 rounded bg-neutral-800 text-cyan-400 border border-neutral-700/60 ml-1 hidden sm:inline-block">
-            AI Music
-          </span>
-        </div>
+        </button>
 
-        {/* Zone 2: Concise Single-line Navigation Links */}
+        {/* Zone 2: Single-line Navigation Links */}
         <nav className="hidden lg:flex items-center gap-6 text-sm font-medium text-neutral-400">
           {navLinks.map((link) => (
             <button
+              type="button"
               key={link.id}
               onClick={() => setCurrentTab(link.id)}
               className={`whitespace-nowrap shrink-0 transition-colors relative py-1 hover:text-white ${
@@ -63,28 +73,30 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, setCurrentTab, onOpe
           ))}
         </nav>
 
-        {/* Zone 3: 1 Primary Action + Google Auth Lockup */}
-        <div className="flex items-center gap-3 shrink-0">
-          {/* Explicit Content Filter Toggle */}
+        {/* Zone 3: Controls + Auth Lockup */}
+        <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
           <button
+            type="button"
             onClick={() => setIsExplicitFilterClean(!isExplicitFilterClean)}
-            title={isExplicitFilterClean ? "Clean filter active: Explicit music hidden" : "Allow explicit music (badge shown)"}
-            className={`flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-xs font-mono transition-colors border ${
+            title={
+              isExplicitFilterClean
+                ? 'Clean filter active: Explicit music hidden'
+                : 'Explicit music shown with [E] badge'
+            }
+            className={`flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-xs font-mono transition-colors border whitespace-nowrap shrink-0 ${
               isExplicitFilterClean
                 ? 'bg-emerald-950/60 border-emerald-800 text-emerald-400'
                 : 'bg-neutral-900 border-neutral-800 text-neutral-300 hover:border-neutral-700'
             }`}
           >
-            <span className="font-bold text-[10px] bg-red-600 text-white px-1 py-0.2 rounded font-sans leading-none">
+            <span className="font-bold text-[10px] bg-red-600 text-white px-1 py-0.5 rounded font-sans leading-none">
               E
             </span>
-            <span className="hidden sm:inline">
-              {isExplicitFilterClean ? 'Clean' : 'Explicit On'}
-            </span>
+            <span className="hidden sm:inline">{isExplicitFilterClean ? 'Clean' : 'Explicit On'}</span>
           </button>
 
-          {/* Publish CTA */}
           <button
+            type="button"
             onClick={onOpenPublish}
             className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-gradient-to-r from-cyan-600 to-violet-600 hover:from-cyan-500 hover:to-violet-500 rounded-lg shadow-md shadow-cyan-600/20 hover:shadow-cyan-600/35 transition-all whitespace-nowrap shrink-0"
           >
@@ -92,22 +104,21 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, setCurrentTab, onOpe
             <span>Drop Music</span>
           </button>
 
-          {/* User Profile / Logout */}
           {user && (
-            <div className="flex items-center gap-2 pl-2 border-l border-neutral-800">
-              <div className="w-8 h-8 rounded-full overflow-hidden bg-neutral-800 border border-neutral-700 flex items-center justify-center">
-                {user.photoURL ? (
-                  <img src={user.photoURL} alt={user.displayName || 'Creator'} className="w-full h-full object-cover" />
-                ) : (
-                  <span className="text-xs font-bold text-cyan-400">
-                    {(user.displayName || user.email || 'A')[0].toUpperCase()}
-                  </span>
-                )}
-              </div>
+            <div className="flex items-center gap-1.5 pl-2 border-l border-neutral-800 shrink-0">
               <button
+                type="button"
+                onClick={onOpenMyProfile}
+                title={`Open artist profile (${displayName})`}
+                className="w-8 h-8 rounded-full overflow-hidden border border-neutral-700 hover:border-cyan-400 transition-colors shrink-0"
+              >
+                <ArtistAvatar src={avatarSrc} name={displayName} className="w-full h-full rounded-full" />
+              </button>
+              <button
+                type="button"
                 onClick={logout}
                 title="Sign out"
-                className="p-1.5 text-neutral-400 hover:text-red-400 rounded-md hover:bg-neutral-800 transition-colors"
+                className="p-1.5 text-neutral-400 hover:text-red-400 rounded-md hover:bg-neutral-800 transition-colors shrink-0"
               >
                 <LogOut className="w-3.5 h-3.5" />
               </button>
@@ -120,9 +131,10 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, setCurrentTab, onOpe
       <div className="flex lg:hidden items-center gap-2 pt-2.5 overflow-x-auto custom-scrollbar">
         {navLinks.map((link) => (
           <button
+            type="button"
             key={link.id}
             onClick={() => setCurrentTab(link.id)}
-            className={`whitespace-nowrap px-3 py-1 rounded-md text-xs font-medium transition-colors ${
+            className={`whitespace-nowrap shrink-0 px-3 py-1 rounded-md text-xs font-medium transition-colors ${
               currentTab === link.id
                 ? 'bg-neutral-800 text-cyan-400 font-semibold'
                 : 'text-neutral-400 hover:text-white'

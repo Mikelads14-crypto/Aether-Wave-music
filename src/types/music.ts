@@ -1,20 +1,56 @@
 export type ReleaseType = 'single' | 'ep' | 'album';
 export type ReleaseStatus = 'published' | 'scheduled';
+export type AlbumEdition = 'Standard' | 'Deluxe' | 'Super Deluxe' | 'Expanded' | 'Remastered' | 'Custom';
+
+export interface AlbumDisc {
+  discNumber: number;
+  title?: string;
+  coverUrl?: string;
+  coverMediaId?: string;
+  trackIds: string[];
+}
+
+export interface ArtistProfile {
+  id: string;
+  name: string;
+  handle?: string;
+  avatarUrl?: string;
+  avatarMediaId?: string;
+  headerUrl?: string;
+  headerMediaId?: string;
+  aboutArtist: string;
+  genre?: string;
+  galleryImages?: string[];
+  galleryMediaIds?: string[];
+  updatedAt?: string;
+}
 
 export interface Track {
   id: string;
   title: string;
   artistName: string;
-  artistAvatarUrl?: string; // Artist image from system
-  aboutArtist?: string; // About the artist bio/story
+  artistAvatarUrl?: string;
+  artistAvatarMediaId?: string;
+  aboutArtist?: string;
   creatorId: string;
   releaseType: ReleaseType;
   albumId?: string;
   albumTitle?: string;
+  discNumber?: number;
+  discTitle?: string;
+  trackNumber?: number;
+  edition?: string;
+  isDeluxe?: boolean;
+  isBonusTrack?: boolean;
   coverUrl: string;
-  audioUrl?: string; // Real audio Blob URL or stream source
-  videoUrl?: string; // Optional short video under 1 minute (Waves)
-  videoDuration?: number; // In seconds, max 60s
+  coverMediaId?: string;
+  galleryImages?: string[];
+  galleryMediaIds?: string[];
+  audioUrl?: string;
+  audioMediaId?: string;
+  videoUrl?: string;
+  videoMediaId?: string;
+  videoDuration?: number;
   genre: string;
   aiTool: string;
   prompt: string;
@@ -22,10 +58,10 @@ export interface Track {
   isExplicit: boolean;
   playCount: number;
   voteCount: number;
-  duration: number; // in seconds
+  duration: number;
   bpm?: number;
   audioPreset?: string;
-  scheduledReleaseDate?: string; // empty string or ISO string
+  scheduledReleaseDate?: string;
   status: ReleaseStatus;
   createdAt: string;
 }
@@ -35,10 +71,18 @@ export interface Album {
   title: string;
   artistName: string;
   artistAvatarUrl?: string;
+  artistAvatarMediaId?: string;
   aboutArtist?: string;
   creatorId: string;
   releaseType: 'ep' | 'album';
+  edition?: string;
+  isDeluxe?: boolean;
+  parentAlbumId?: string;
   coverUrl: string;
+  coverMediaId?: string;
+  galleryImages?: string[];
+  galleryMediaIds?: string[];
+  discs?: AlbumDisc[];
   genre: string;
   aiTool: string;
   description: string;
@@ -59,6 +103,7 @@ export interface Playlist {
   creatorId: string;
   creatorName: string;
   coverUrl: string;
+  coverMediaId?: string;
   trackIds: string[];
   isPublic: boolean;
   createdAt: string;
@@ -69,29 +114,18 @@ export interface WaveVideo {
   trackId: string;
   trackTitle: string;
   artistName: string;
+  artistAvatarUrl?: string;
+  creatorId?: string;
   videoUrl: string;
+  videoMediaId?: string;
   coverUrl: string;
-  duration: number; // Max 60 seconds
+  coverMediaId?: string;
+  duration: number;
   caption: string;
   likes: number;
   views: number;
   isExplicit: boolean;
   createdAt: string;
-}
-
-export interface CreatorAnalytics {
-  creatorId: string;
-  creatorName: string;
-  totalPlays: number;
-  totalVotes: number;
-  totalWavesViews: number;
-  listenerReach: number;
-  completionRate: number; // e.g. 78%
-  dailyStreamHistory: {
-    date: string;
-    plays: number;
-    votes: number;
-  }[];
 }
 
 export interface Artist {
@@ -104,7 +138,7 @@ export interface Artist {
   aboutStory: string;
   aiToolStack: string[];
   genre: string;
-  monthlyListeners: number;
+  releasesCount: number;
   totalStreams: number;
   totalVotes: number;
   galleryImages: string[];

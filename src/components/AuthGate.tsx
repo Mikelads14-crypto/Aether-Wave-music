@@ -1,15 +1,6 @@
 import React, { useState } from 'react';
 import { useMusic } from '../context/MusicContext';
-import { 
-  Radio, 
-  Sparkles, 
-  CheckCircle2, 
-  Disc, 
-  SlidersHorizontal, 
-  Video, 
-  ShieldAlert,
-  ArrowRight
-} from 'lucide-react';
+import { Radio, CheckCircle2 } from 'lucide-react';
 
 export const AuthGate: React.FC = () => {
   const { signInWithGoogle } = useMusic();
@@ -70,7 +61,7 @@ export const AuthGate: React.FC = () => {
           <button
             onClick={handleSignIn}
             disabled={isLoading}
-            className="w-full flex items-center justify-center gap-3 py-3.5 px-6 rounded-xl bg-white hover:bg-neutral-100 text-neutral-950 font-bold text-sm shadow-xl transition-all active:scale-98 disabled:opacity-50"
+            className="w-full flex items-center justify-center gap-3 py-3.5 px-6 rounded-xl bg-white hover:bg-neutral-100 text-neutral-950 font-bold text-sm shadow-xl transition-all active:scale-[0.98] disabled:opacity-50"
           >
             <svg className="w-5 h-5" viewBox="0 0 24 24">
               <path

@@ -2,25 +2,41 @@
   "entities": {
     "track": {
       "title": "Track",
-      "description": "An AI-generated audio track published to the platform",
+      "description": "A user-uploaded AI audio track published to AetherWave (metadata only; local blobs stored in browser IndexedDB)",
       "type": "object",
       "properties": {
+        "id": { "type": "string", "maxLength": 128 },
         "title": { "type": "string", "maxLength": 100 },
         "artistName": { "type": "string", "maxLength": 100 },
+        "artistAvatarUrl": { "type": "string", "maxLength": 500 },
+        "artistAvatarMediaId": { "type": "string", "maxLength": 128 },
+        "aboutArtist": { "type": "string", "maxLength": 1500 },
         "creatorId": { "type": "string", "maxLength": 128 },
         "releaseType": { "type": "string", "enum": ["single", "ep", "album"] },
         "albumId": { "type": "string", "maxLength": 128 },
         "albumTitle": { "type": "string", "maxLength": 100 },
+        "discNumber": { "type": "number" },
+        "discTitle": { "type": "string", "maxLength": 80 },
+        "trackNumber": { "type": "number" },
+        "edition": { "type": "string", "maxLength": 60 },
+        "isDeluxe": { "type": "boolean" },
+        "isBonusTrack": { "type": "boolean" },
         "coverUrl": { "type": "string", "maxLength": 500 },
-        "genre": { "type": "string", "maxLength": 50 },
+        "coverMediaId": { "type": "string", "maxLength": 128 },
+        "galleryImages": { "type": "array" },
+        "galleryMediaIds": { "type": "array" },
+        "audioUrl": { "type": "string", "maxLength": 500 },
+        "audioMediaId": { "type": "string", "maxLength": 128 },
+        "videoUrl": { "type": "string", "maxLength": 500 },
+        "videoMediaId": { "type": "string", "maxLength": 128 },
+        "videoDuration": { "type": "number" },
+        "genre": { "type": "string", "maxLength": 60 },
         "aiTool": { "type": "string", "maxLength": 80 },
         "prompt": { "type": "string", "maxLength": 1000 },
         "description": { "type": "string", "maxLength": 2000 },
         "isExplicit": { "type": "boolean" },
         "playCount": { "type": "number" },
         "voteCount": { "type": "number" },
-        "audioPreset": { "type": "string", "maxLength": 60 },
-        "bpm": { "type": "number" },
         "duration": { "type": "number" },
         "scheduledReleaseDate": { "type": "string", "maxLength": 60 },
         "status": { "type": "string", "enum": ["published", "scheduled"] },
@@ -30,40 +46,74 @@
     },
     "album": {
       "title": "Album or EP",
-      "description": "An album or EP collection of tracks",
+      "description": "A single- or multi-disc EP, album, or Deluxe edition release",
       "type": "object",
       "properties": {
+        "id": { "type": "string", "maxLength": 128 },
         "title": { "type": "string", "maxLength": 100 },
         "artistName": { "type": "string", "maxLength": 100 },
+        "artistAvatarUrl": { "type": "string", "maxLength": 500 },
+        "artistAvatarMediaId": { "type": "string", "maxLength": 128 },
+        "aboutArtist": { "type": "string", "maxLength": 1500 },
         "creatorId": { "type": "string", "maxLength": 128 },
         "releaseType": { "type": "string", "enum": ["ep", "album"] },
+        "edition": { "type": "string", "maxLength": 60 },
+        "isDeluxe": { "type": "boolean" },
+        "parentAlbumId": { "type": "string", "maxLength": 128 },
         "coverUrl": { "type": "string", "maxLength": 500 },
-        "genre": { "type": "string", "maxLength": 50 },
+        "coverMediaId": { "type": "string", "maxLength": 128 },
+        "galleryImages": { "type": "array" },
+        "galleryMediaIds": { "type": "array" },
+        "discs": { "type": "array" },
+        "genre": { "type": "string", "maxLength": 60 },
         "aiTool": { "type": "string", "maxLength": 80 },
         "description": { "type": "string", "maxLength": 2000 },
         "isExplicit": { "type": "boolean" },
         "tracksCount": { "type": "number" },
         "totalPlays": { "type": "number" },
         "totalVotes": { "type": "number" },
+        "trackIds": { "type": "array" },
         "scheduledReleaseDate": { "type": "string", "maxLength": 60 },
         "status": { "type": "string", "enum": ["published", "scheduled"] },
         "createdAt": { "type": "string", "maxLength": 60 }
       },
       "required": ["title", "artistName", "creatorId", "releaseType", "aiTool", "isExplicit", "status"]
     },
+    "artistProfile": {
+      "title": "Artist Profile",
+      "description": "Public creator profile metadata (no PII stored)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 100 },
+        "handle": { "type": "string", "maxLength": 60 },
+        "avatarUrl": { "type": "string", "maxLength": 500 },
+        "avatarMediaId": { "type": "string", "maxLength": 128 },
+        "headerUrl": { "type": "string", "maxLength": 500 },
+        "headerMediaId": { "type": "string", "maxLength": 128 },
+        "aboutArtist": { "type": "string", "maxLength": 1500 },
+        "genre": { "type": "string", "maxLength": 60 },
+        "galleryImages": { "type": "array" },
+        "galleryMediaIds": { "type": "array" },
+        "updatedAt": { "type": "string", "maxLength": 60 }
+      },
+      "required": ["id", "name", "aboutArtist"]
+    },
     "playlist": {
       "title": "User Playlist",
       "description": "A curated collection of tracks created by a user",
       "type": "object",
       "properties": {
+        "id": { "type": "string", "maxLength": 128 },
         "title": { "type": "string", "maxLength": 100 },
         "description": { "type": "string", "maxLength": 1000 },
         "creatorId": { "type": "string", "maxLength": 128 },
         "creatorName": { "type": "string", "maxLength": 100 },
         "coverUrl": { "type": "string", "maxLength": 500 },
+        "coverMediaId": { "type": "string", "maxLength": 128 },
+        "trackIds": { "type": "array" },
         "isPublic": { "type": "boolean" },
-        "createdAt": { "type": "string", "maxLength": 60 },
-        "updatedAt": { "type": "string", "maxLength": 60 }
+        "createdAt": { "type": "string", "maxLength": 60 }
       },
       "required": ["title", "creatorId", "isPublic"]
     },
@@ -77,23 +127,6 @@
         "createdAt": { "type": "string", "maxLength": 60 }
       },
       "required": ["trackId", "userId"]
-    },
-    "royaltySummary": {
-      "title": "Creator Royalty Summary",
-      "description": "Calculated earnings and stream metrics for a creator",
-      "type": "object",
-      "properties": {
-        "creatorId": { "type": "string", "maxLength": 128 },
-        "creatorName": { "type": "string", "maxLength": 100 },
-        "totalPlays": { "type": "number" },
-        "totalVotes": { "type": "number" },
-        "ratePerStream": { "type": "number" },
-        "estimatedEarnings": { "type": "number" },
-        "paidEarnings": { "type": "number" },
-        "pendingEarnings": { "type": "number" },
-        "lastCalculatedAt": { "type": "string", "maxLength": 60 }
-      },
-      "required": ["creatorId", "totalPlays", "estimatedEarnings"]
     }
   },
   "firestore": {
@@ -103,7 +136,11 @@
     },
     "/albums/{albumId}": {
       "schema": "album",
-      "description": "Public AI albums and EPs collections"
+      "description": "Public AI albums, EPs, and Deluxe multi-disc releases"
+    },
+    "/artists/{artistId}": {
+      "schema": "artistProfile",
+      "description": "Public artist profiles keyed by Firebase Auth UID (no PII)"
     },
     "/playlists/{playlistId}": {
       "schema": "playlist",
@@ -112,10 +149,6 @@
     "/votes/{voteId}": {
       "schema": "vote",
       "description": "User track votes"
-    },
-    "/royalties/{creatorId}": {
-      "schema": "royaltySummary",
-      "description": "Creator royalty metrics"
     }
   }
 }

@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
+import { Component, ErrorInfo, ReactNode, useMemo, useState } from 'react';
 import { MusicProvider, useMusic } from './context/MusicContext';
 import { Header } from './components/Header';
 import { BottomPlayer } from './components/BottomPlayer';
@@ -18,107 +18,230 @@ import { TrackDetailsModal } from './components/TrackDetailsModal';
 import { AddToPlaylistModal } from './components/AddToPlaylistModal';
 import { ArtistProfileModal } from './components/ArtistProfileModal';
 import { AuthGate } from './components/AuthGate';
-import { INITIAL_ARTISTS } from './lib/initialData';
-import { Track, Artist } from './types/music';
+import { Track, Album, Artist } from './types/music';
+import { Radio } from 'lucide-react';
+
+interface ErrorBoundaryState {
+  hasError: boolean;
+  message: string;
+}
+
+class ErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundaryState> {
+  public state: ErrorBoundaryState = { hasError: false, message: '' };
+
+  public static getDerivedStateFromError(error: Error): ErrorBoundaryState {
+    return { hasError: true, message: error.message || 'Unexpected error occurred.' };
+  }
+
+  public componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error('Application boundary caught error:', error, info);
+  }
+
+  public render() {
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-screen bg-neutral-950 text-neutral-100 flex items-center justify-center p-6">
+          <div className="max-w-md w-full bg-neutral-900 border border-neutral-800 rounded-2xl p-6 text-center space-y-4">
+            <h2 className="text-lg font-bold text-white">Something went wrong</h2>
+            <p className="text-xs text-neutral-400 break-words">{this.state.message}</p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="px-4 py-2 bg-cyan-500 hover:bg-cyan-400 text-neutral-950 font-bold text-xs rounded-lg"
+            >
+              Reload App
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+function makeHandle(name: string): string {
+  const slug = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  return `@${slug || 'creator'}`;
+}
 
 function MainApp() {
-  const { user, authReady, activeTrack } = useMusic();
+  const { user, authReady, activeTrack, tracks, albums, artistProfiles } = useMusic();
   const [currentTab, setCurrentTab] = useState<string>('explore');
   const [isPublishOpen, setIsPublishOpen] = useState(false);
+  const [targetAlbumForDisc, setTargetAlbumForDisc] = useState<Album | null>(null);
   const [selectedTrackForDetails, setSelectedTrackForDetails] = useState<Track | null>(null);
   const [selectedTrackForPlaylist, setSelectedTrackForPlaylist] = useState<Track | null>(null);
-  const [selectedArtist, setSelectedArtist] = useState<Artist | null>(null);
+  const [selectedArtistRef, setSelectedArtistRef] = useState<{ id: string; name?: string } | null>(
+    null
+  );
 
-  // If user is not signed in yet, require sign up at first
+  // Derive live artist profile from saved profiles and actual published releases
+  const selectedArtist: Artist | null = useMemo(() => {
+    if (!selectedArtistRef) return null;
+    const { id, name: hintName } = selectedArtistRef;
+    const prof = artistProfiles[id];
+    const artistTracks = tracks.filter(
+      (t) => t.creatorId === id || (!prof && hintName && t.artistName.toLowerCase() === hintName.toLowerCase())
+    );
+    const artistAlbums = albums.filter(
+      (a) => a.creatorId === id || (!prof && hintName && a.artistName.toLowerCase() === hintName.toLowerCase())
+    );
+
+    const isCurrentUser = Boolean(user && user.uid === id);
+    const name =
+      prof?.name ||
+      artistTracks[0]?.artistName ||
+      artistAlbums[0]?.artistName ||
+      hintName ||
+      (isCurrentUser ? user?.displayName || 'Artist' : 'Artist');
+
+    const avatarUrl =
+      prof?.avatarUrl ||
+      artistTracks.find((t) => t.artistAvatarUrl)?.artistAvatarUrl ||
+      artistAlbums.find((a) => a.artistAvatarUrl)?.artistAvatarUrl ||
+      (isCurrentUser ? user?.photoURL || '' : '');
+
+    const headerUrl =
+      prof?.headerUrl ||
+      artistAlbums.find((a) => a.coverUrl)?.coverUrl ||
+      artistTracks.find((t) => t.coverUrl)?.coverUrl ||
+      '';
+
+    const aboutStory =
+      prof?.aboutArtist ||
+      artistAlbums.find((a) => a.aboutArtist)?.aboutArtist ||
+      artistTracks.find((t) => t.aboutArtist)?.aboutArtist ||
+      '';
+
+    const genre = prof?.genre || artistAlbums[0]?.genre || artistTracks[0]?.genre || '';
+    const aiToolStack = Array.from(
+      new Set([
+        ...artistAlbums.map((a) => a.aiTool).filter(Boolean),
+        ...artistTracks.map((t) => t.aiTool).filter(Boolean),
+      ])
+    );
+
+    const gallerySet = new Set<string>();
+    for (const url of prof?.galleryImages || []) if (url) gallerySet.add(url);
+    for (const a of artistAlbums) {
+      if (a.coverUrl) gallerySet.add(a.coverUrl);
+      for (const url of a.galleryImages || []) if (url) gallerySet.add(url);
+      for (const d of a.discs || []) if (d.coverUrl) gallerySet.add(d.coverUrl);
+    }
+    for (const t of artistTracks) {
+      if (t.coverUrl) gallerySet.add(t.coverUrl);
+      for (const url of t.galleryImages || []) if (url) gallerySet.add(url);
+    }
+
+    const standaloneSingles = artistTracks.filter((t) => !t.albumId).length;
+    const totalStreams = artistTracks.reduce((sum, t) => sum + t.playCount, 0);
+    const totalVotes = artistTracks.reduce((sum, t) => sum + t.voteCount, 0);
+
+    return {
+      id,
+      name,
+      handle: prof?.handle || makeHandle(name),
+      avatarUrl,
+      headerUrl,
+      bio: aboutStory,
+      aboutStory,
+      aiToolStack,
+      genre,
+      releasesCount: standaloneSingles + artistAlbums.length,
+      totalStreams,
+      totalVotes,
+      galleryImages: Array.from(gallerySet),
+      verified: Boolean(isCurrentUser && user?.emailVerified),
+    };
+  }, [selectedArtistRef, artistProfiles, tracks, albums, user]);
+
+  if (!authReady && !user) {
+    return (
+      <div className="min-h-screen bg-neutral-950 text-neutral-300 flex flex-col items-center justify-center gap-3">
+        <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-cyan-500 to-violet-600 flex items-center justify-center">
+          <Radio className="w-5 h-5 text-white" />
+        </div>
+        <span className="text-xs font-mono text-neutral-400">Loading AetherWave...</span>
+      </div>
+    );
+  }
+
   if (!user) {
     return <AuthGate />;
   }
 
-  const handleViewArtist = (artistId: string) => {
-    const found = INITIAL_ARTISTS.find(a => a.id === artistId);
-    if (found) {
-      setSelectedArtist(found);
-    } else {
-      setSelectedArtist({
-        id: artistId,
-        name: 'AI Sound Architect',
-        handle: '@sound_architect',
-        avatarUrl: '/src/assets/images/artist_aetherial_voyager_1797418853884.jpg',
-        headerUrl: '/src/assets/images/album_neon_odyssey_1797418509782.jpg',
-        bio: 'Independent generative music creator publishing exclusive neural audio compositions.',
-        aboutStory: 'Pioneering new forms of algorithmic and neural synthesis on the AetherWave platform.',
-        aiToolStack: ['Google Lyria', 'Suno v3.5'],
-        genre: 'Electronic / Generative',
-        monthlyListeners: 12400,
-        totalStreams: 28500,
-        totalVotes: 490,
-        galleryImages: [
-          '/src/assets/images/artist_aetherial_voyager_1797418853884.jpg',
-          '/src/assets/images/album_neon_odyssey_1797418509782.jpg'
-        ],
-        verified: true,
-      });
-    }
+  const openNewPublish = () => {
+    setTargetAlbumForDisc(null);
+    setIsPublishOpen(true);
+  };
+
+  const openAddDisc = (album: Album) => {
+    setTargetAlbumForDisc(album);
+    setIsPublishOpen(true);
+  };
+
+  const handleViewArtist = (creatorId: string, artistName?: string) => {
+    setSelectedArtistRef({ id: creatorId, name: artistName });
   };
 
   return (
     <div className="min-h-screen bg-neutral-950 text-neutral-100 flex flex-col selection:bg-cyan-500/30 selection:text-cyan-200">
-      {/* Top Header */}
       <Header
         currentTab={currentTab}
         setCurrentTab={setCurrentTab}
-        onOpenPublish={() => setIsPublishOpen(true)}
+        onOpenPublish={openNewPublish}
+        onOpenMyProfile={() => handleViewArtist(user.uid, user.displayName || undefined)}
       />
 
-      {/* Main Content Viewport */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 pt-6 pb-28">
         {currentTab === 'explore' && (
           <ExploreView
             onOpenAudioMod={() => setCurrentTab('audiomod')}
             onOpenTrackDetails={(t) => setSelectedTrackForDetails(t)}
             onOpenAddToPlaylist={(t) => setSelectedTrackForPlaylist(t)}
+            onOpenPublish={openNewPublish}
+            onViewArtist={handleViewArtist}
+            onAddDiscToAlbum={openAddDisc}
           />
         )}
 
-        {currentTab === 'waves' && (
-          <WavesView
-            onOpenPublish={() => setIsPublishOpen(true)}
-          />
-        )}
+        {currentTab === 'waves' && <WavesView onOpenPublish={openNewPublish} />}
 
         {currentTab === 'charts' && (
           <ChartsView
             onOpenTrackDetails={(t) => setSelectedTrackForDetails(t)}
+            onViewArtist={handleViewArtist}
+            onOpenPublish={openNewPublish}
           />
         )}
 
-        {currentTab === 'audiomod' && (
-          <AudioModStudio />
-        )}
+        {currentTab === 'audiomod' && <AudioModStudio />}
 
         {currentTab === 'playlists' && (
-          <PlaylistsView
-            onOpenTrackDetails={(t) => setSelectedTrackForDetails(t)}
-          />
+          <PlaylistsView onOpenTrackDetails={(t) => setSelectedTrackForDetails(t)} />
         )}
 
-        {currentTab === 'analytics' && (
-          <CreatorAnalytics />
-        )}
+        {currentTab === 'analytics' && <CreatorAnalytics />}
       </main>
 
-      {/* Sticky Bottom Player (Streaming only, no downloads) */}
       <BottomPlayer
         onOpenAudioMod={() => setCurrentTab('audiomod')}
         onOpenInfo={() => {
           if (activeTrack) setSelectedTrackForDetails(activeTrack);
         }}
+        onViewArtist={handleViewArtist}
       />
 
-      {/* Modals */}
       <PublishModal
         isOpen={isPublishOpen}
-        onClose={() => setIsPublishOpen(false)}
+        existingAlbum={targetAlbumForDisc}
+        onClose={() => {
+          setIsPublishOpen(false);
+          setTargetAlbumForDisc(null);
+        }}
       />
 
       <TrackDetailsModal
@@ -134,7 +257,11 @@ function MainApp() {
 
       <ArtistProfileModal
         artist={selectedArtist}
-        onClose={() => setSelectedArtist(null)}
+        onClose={() => setSelectedArtistRef(null)}
+        onAddDiscToAlbum={(alb) => {
+          setSelectedArtistRef(null);
+          openAddDisc(alb);
+        }}
       />
     </div>
   );
@@ -142,8 +269,10 @@ function MainApp() {
 
 export default function App() {
   return (
-    <MusicProvider>
-      <MainApp />
-    </MusicProvider>
+    <ErrorBoundary>
+      <MusicProvider>
+        <MainApp />
+      </MusicProvider>
+    </ErrorBoundary>
   );
 }

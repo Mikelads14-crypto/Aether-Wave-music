@@ -2,19 +2,18 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useMusic } from '../context/MusicContext';
 import { audioEngine } from '../lib/audioEngine';
 import { inspectAudioModContent, ModerationReport } from '../lib/audioModSafety';
-import { 
-  SlidersHorizontal, 
-  ShieldAlert, 
-  Sparkles, 
-  RotateCcw, 
-  Radio, 
-  Volume2, 
-  Compass, 
-  CheckCircle2, 
-  AlertTriangle,
+import { Artwork } from './MediaFallback';
+import {
+  SlidersHorizontal,
+  ShieldAlert,
+  RotateCcw,
+  Radio,
+  Volume2,
+  Compass,
+  CheckCircle2,
   Play,
   Pause,
-  Disc
+  Disc,
 } from 'lucide-react';
 
 export const AudioModStudio: React.FC = () => {
@@ -32,9 +31,8 @@ export const AudioModStudio: React.FC = () => {
 
   // Moderation state
   const [selectedTrackForMod, setSelectedTrackForMod] = useState<string>(activeTrack ? activeTrack.id : tracks[0]?.id || '');
-  const [customTitle, setCustomTitle] = useState('');
   const [customPrompt, setCustomPrompt] = useState('');
-  const [customAiTool, setCustomAiTool] = useState('Suno v3.5');
+  const [customAiTool, setCustomAiTool] = useState('Google Lyria');
   const [customExplicitToggle, setCustomExplicitToggle] = useState(false);
   const [modReport, setModReport] = useState<ModerationReport | null>(null);
 
@@ -48,7 +46,7 @@ export const AudioModStudio: React.FC = () => {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const dataArray = new Uint8Array(64);
+    const dataArray = new Uint8Array(new ArrayBuffer(64));
 
     const render = () => {
       animId = requestAnimationFrame(render);
@@ -105,7 +103,7 @@ export const AudioModStudio: React.FC = () => {
       setModReport(report);
     } else {
       const report = inspectAudioModContent(
-        customTitle || 'Unpublished Demo',
+        'Custom Inspection',
         'Custom track submitted to AudioMod verification',
         customPrompt,
         customAiTool,
@@ -116,10 +114,14 @@ export const AudioModStudio: React.FC = () => {
   };
 
   useEffect(() => {
-    if (selectedTrackForMod) {
+    if (selectedTrackForMod && tracks.some((t) => t.id === selectedTrackForMod)) {
       handleRunModerationCheck();
+    } else if (selectedTrackForMod && tracks.length === 0) {
+      setSelectedTrackForMod('');
+      setModReport(null);
     }
-  }, [selectedTrackForMod]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedTrackForMod, tracks.length]);
 
   return (
     <div className="space-y-6 pb-24">
@@ -169,11 +171,15 @@ export const AudioModStudio: React.FC = () => {
             <div className="flex items-center gap-3">
               {activeTrack ? (
                 <>
-                  <img
-                    src={activeTrack.coverUrl}
-                    alt={activeTrack.title}
-                    className="w-12 h-12 rounded-lg object-cover border border-neutral-700/80"
-                  />
+                  <div className="w-12 h-12 rounded-lg overflow-hidden border border-neutral-700/80 shrink-0">
+                    <Artwork
+                      src={activeTrack.coverUrl}
+                      alt={activeTrack.title}
+                      seed={activeTrack.id}
+                      className="w-full h-full object-cover"
+                      iconClassName="w-5 h-5 text-cyan-400/70"
+                    />
+                  </div>
                   <div>
                     <div className="flex items-center gap-1.5">
                       <span className="font-bold text-white text-sm">{activeTrack.title}</span>
@@ -183,18 +189,20 @@ export const AudioModStudio: React.FC = () => {
                         </span>
                       )}
                     </div>
-                    <p className="text-xs text-neutral-400">{activeTrack.artistName} · Preset: {activeTrack.audioPreset || activeTrack.genre}</p>
+                    <p className="text-xs text-neutral-400">{activeTrack.artistName} · {activeTrack.genre}</p>
                   </div>
                 </>
               ) : (
-                <div className="text-xs text-neutral-400">Select a track to hear real-time AudioMod transformations.</div>
+                <div className="text-xs text-neutral-400">Drop and select a track to hear real-time AudioMod effects.</div>
               )}
             </div>
 
             <div className="flex items-center gap-3">
               <button
+                type="button"
+                disabled={!activeTrack && tracks.length === 0}
                 onClick={togglePlay}
-                className="flex items-center gap-2 px-4 py-2 bg-cyan-500 hover:bg-cyan-400 text-neutral-950 font-bold rounded-lg text-xs shadow transition-colors"
+                className="flex items-center gap-2 px-4 py-2 bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 text-neutral-950 font-bold rounded-lg text-xs shadow transition-colors"
               >
                 {isPlaying ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current ml-0.5" />}
                 <span>{isPlaying ? 'Pause Output' : 'Play Live Audio'}</span>
@@ -214,7 +222,7 @@ export const AudioModStudio: React.FC = () => {
           <div className="relative rounded-2xl border border-neutral-800 bg-neutral-950 p-4 overflow-hidden">
             <div className="flex items-center justify-between text-xs font-mono text-neutral-400 mb-2">
               <span className="text-cyan-400 flex items-center gap-1.5">
-                <Radio className="w-3.5 h-3.5 animate-pulse" />
+                <Radio className="w-3.5 h-3.5" />
                 <span>Real-Time Spectrum FFT</span>
               </span>
               <span>20 Hz — 20 kHz Frequency Distribution</span>
@@ -376,7 +384,7 @@ export const AudioModStudio: React.FC = () => {
             <div className="p-5 rounded-xl border border-neutral-800 bg-neutral-900/60 flex flex-col justify-between">
               <div className="flex items-center justify-between mb-2">
                 <span className="text-sm font-bold text-white">5-Band Equalizer</span>
-                <span className="text-xs font-mono text-neutral-400">±10 dB</span>
+                <span className="text-xs font-mono text-neutral-400">±8 dB</span>
               </div>
 
               <div className="grid grid-cols-5 gap-2 text-center pt-2">
@@ -399,7 +407,7 @@ export const AudioModStudio: React.FC = () => {
                           eq: { ...audioMod.eq, [key]: parseInt(e.target.value) }
                         });
                       }}
-                      className="h-16 w-1.5 bg-neutral-800 rounded appearance-none cursor-pointer accent-cyan-400 [writing-mode:bt-lr] [-webkit-appearance:slider-vertical]"
+                      className="h-16 w-1.5 bg-neutral-800 rounded cursor-pointer accent-cyan-400 [writing-mode:vertical-lr] [direction:rtl]"
                     />
                     <span className="text-[10px] font-mono text-neutral-400">{label}</span>
                     <span className="text-[10px] font-mono text-cyan-400 tabular-nums">

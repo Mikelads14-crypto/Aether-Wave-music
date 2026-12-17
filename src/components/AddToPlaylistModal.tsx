@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Track } from '../types/music';
 import { useMusic } from '../context/MusicContext';
+import { Artwork } from './MediaFallback';
 import { X, Plus, Check, ListMusic } from 'lucide-react';
 
 interface AddToPlaylistModalProps {
@@ -14,14 +15,20 @@ export const AddToPlaylistModal: React.FC<AddToPlaylistModalProps> = ({ track, o
   const [isCreating, setIsCreating] = useState(false);
   const [addedPlaylists, setAddedPlaylists] = useState<Set<string>>(new Set());
 
+  useEffect(() => {
+    setAddedPlaylists(new Set());
+    setIsCreating(false);
+    setNewTitle('');
+  }, [track?.id]);
+
   if (!track) return null;
 
   const handleAdd = async (playlistId: string) => {
     await addTrackToPlaylist(playlistId, track.id);
-    setAddedPlaylists(prev => new Set(prev).add(playlistId));
+    setAddedPlaylists((prev) => new Set(prev).add(playlistId));
     setTimeout(() => {
       onClose();
-    }, 800);
+    }, 600);
   };
 
   const handleCreateAndAdd = async (e: React.FormEvent) => {
@@ -40,48 +47,66 @@ export const AddToPlaylistModal: React.FC<AddToPlaylistModalProps> = ({ track, o
             <ListMusic className="w-4 h-4 text-cyan-400" />
             <span>Add to Playlist</span>
           </h3>
-          <button onClick={onClose} className="p-1 text-neutral-400 hover:text-white rounded">
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1 text-neutral-400 hover:text-white rounded"
+          >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         <p className="text-xs text-neutral-400">
-          Select a playlist to add <span className="text-white font-medium">"{track.title}"</span>:
+          Select a playlist for <span className="text-white font-medium">"{track.title}"</span>:
         </p>
 
-        {/* Playlists List */}
         <div className="space-y-1.5 max-h-48 overflow-y-auto custom-scrollbar pr-1">
-          {playlists.map((pl) => {
-            const alreadyHas = pl.trackIds.includes(track.id) || addedPlaylists.has(pl.id);
-            return (
-              <button
-                key={pl.id}
-                onClick={() => !alreadyHas && handleAdd(pl.id)}
-                disabled={alreadyHas}
-                className={`w-full p-2.5 rounded-lg flex items-center justify-between text-xs text-left transition-colors ${
-                  alreadyHas
-                    ? 'bg-neutral-950/40 text-neutral-500 cursor-default'
-                    : 'bg-neutral-950 hover:bg-neutral-800 text-white'
-                }`}
-              >
-                <div className="flex items-center gap-2.5 truncate">
-                  <img src={pl.coverUrl} alt={pl.title} className="w-8 h-8 rounded object-cover shrink-0" />
-                  <span className="truncate font-medium">{pl.title}</span>
-                </div>
-                {alreadyHas ? (
-                  <Check className="w-4 h-4 text-emerald-400 shrink-0" />
-                ) : (
-                  <Plus className="w-4 h-4 text-neutral-400 shrink-0" />
-                )}
-              </button>
-            );
-          })}
+          {playlists.length === 0 ? (
+            <div className="p-4 text-center rounded-lg border border-dashed border-neutral-800 text-xs text-neutral-500">
+              No playlists yet. Create your first one below.
+            </div>
+          ) : (
+            playlists.map((pl) => {
+              const alreadyHas = pl.trackIds.includes(track.id) || addedPlaylists.has(pl.id);
+              return (
+                <button
+                  type="button"
+                  key={pl.id}
+                  onClick={() => !alreadyHas && handleAdd(pl.id)}
+                  disabled={alreadyHas}
+                  className={`w-full p-2.5 rounded-lg flex items-center justify-between text-xs text-left transition-colors ${
+                    alreadyHas
+                      ? 'bg-neutral-950/40 text-neutral-500 cursor-default'
+                      : 'bg-neutral-950 hover:bg-neutral-800 text-white'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 truncate">
+                    <div className="w-8 h-8 rounded overflow-hidden shrink-0 border border-neutral-800">
+                      <Artwork
+                        src={pl.coverUrl}
+                        alt={pl.title}
+                        seed={pl.id}
+                        className="w-full h-full object-cover"
+                        iconClassName="w-4 h-4 text-cyan-400/70"
+                      />
+                    </div>
+                    <span className="truncate font-medium">{pl.title}</span>
+                  </div>
+                  {alreadyHas ? (
+                    <Check className="w-4 h-4 text-emerald-400 shrink-0" />
+                  ) : (
+                    <Plus className="w-4 h-4 text-neutral-400 shrink-0" />
+                  )}
+                </button>
+              );
+            })
+          )}
         </div>
 
-        {/* Create new playlist inline */}
         <div className="pt-2 border-t border-neutral-800">
           {!isCreating ? (
             <button
+              type="button"
               onClick={() => setIsCreating(true)}
               className="w-full py-2 bg-neutral-800 hover:bg-neutral-700 text-xs font-semibold text-neutral-200 rounded-lg flex items-center justify-center gap-1.5 transition-colors"
             >
