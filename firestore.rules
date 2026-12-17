@@ -1,0 +1,123 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net Default-Deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // TRACK RULES
+    function isValidTrack(data) {
+      return data.title is string && data.title.size() > 0 && data.title.size() <= 100 &&
+             data.artistName is string && data.artistName.size() > 0 && data.artistName.size() <= 100 &&
+             data.creatorId is string && data.creatorId.size() > 0 && data.creatorId.size() <= 128 &&
+             data.releaseType in ['single', 'ep', 'album'] &&
+             data.aiTool is string && data.aiTool.size() > 0 && data.aiTool.size() <= 80 &&
+             data.isExplicit is bool &&
+             data.playCount is number && data.playCount >= 0 &&
+             data.voteCount is number && data.voteCount >= 0 &&
+             data.status in ['published', 'scheduled'];
+    }
+
+    match /tracks/{trackId} {
+      allow read: if true;
+      allow create: if isSignedIn() &&
+                    isValidId(trackId) &&
+                    isValidTrack(incoming()) &&
+                    incoming().creatorId == request.auth.uid;
+      allow update: if (
+        // Case 1: Creator updating track details
+        (isSignedIn() && existing().creatorId == request.auth.uid && isValidTrack(incoming()) && incoming().creatorId == existing().creatorId) ||
+        // Case 2: Public play count increment
+        (incoming().diff(existing()).affectedKeys().hasOnly(['playCount']) && incoming().playCount == existing().playCount + 1) ||
+        // Case 3: Public vote count increment or decrement
+        (isSignedIn() && incoming().diff(existing()).affectedKeys().hasOnly(['voteCount']) && 
+         (incoming().voteCount == existing().voteCount + 1 || incoming().voteCount == existing().voteCount - 1))
+      );
+      allow delete: if isSignedIn() && existing().creatorId == request.auth.uid;
+    }
+
+    // ALBUM RULES
+    function isValidAlbum(data) {
+      return data.title is string && data.title.size() > 0 && data.title.size() <= 100 &&
+             data.artistName is string && data.artistName.size() > 0 && data.artistName.size() <= 100 &&
+             data.creatorId is string && data.creatorId.size() > 0 && data.creatorId.size() <= 128 &&
+             data.releaseType in ['ep', 'album'] &&
+             data.aiTool is string && data.aiTool.size() > 0 && data.aiTool.size() <= 80 &&
+             data.isExplicit is bool &&
+             data.status in ['published', 'scheduled'];
+    }
+
+    match /albums/{albumId} {
+      allow read: if true;
+      allow create: if isSignedIn() &&
+                    isValidId(albumId) &&
+                    isValidAlbum(incoming()) &&
+                    incoming().creatorId == request.auth.uid;
+      allow update: if (
+        (isSignedIn() && existing().creatorId == request.auth.uid && isValidAlbum(incoming()) && incoming().creatorId == existing().creatorId) ||
+        (incoming().diff(existing()).affectedKeys().hasOnly(['totalPlays']) && incoming().totalPlays == existing().totalPlays + 1) ||
+        (isSignedIn() && incoming().diff(existing()).affectedKeys().hasOnly(['totalVotes']) && 
+         (incoming().totalVotes == existing().totalVotes + 1 || incoming().totalVotes == existing().totalVotes - 1))
+      );
+      allow delete: if isSignedIn() && existing().creatorId == request.auth.uid;
+    }
+
+    // PLAYLIST RULES
+    function isValidPlaylist(data) {
+      return data.title is string && data.title.size() > 0 && data.title.size() <= 100 &&
+             data.creatorId is string && data.creatorId.size() > 0 && data.creatorId.size() <= 128 &&
+             data.isPublic is bool;
+    }
+
+    match /playlists/{playlistId} {
+      allow read: if resource.data.isPublic == true || (isSignedIn() && resource.data.creatorId == request.auth.uid);
+      allow create: if isSignedIn() &&
+                    isValidId(playlistId) &&
+                    isValidPlaylist(incoming()) &&
+                    incoming().creatorId == request.auth.uid;
+      allow update: if isSignedIn() &&
+                    existing().creatorId == request.auth.uid &&
+                    isValidPlaylist(incoming()) &&
+                    incoming().creatorId == existing().creatorId;
+      allow delete: if isSignedIn() && existing().creatorId == request.auth.uid;
+    }
+
+    // VOTE RULES
+    function isValidVote(data) {
+      return data.trackId is string && data.trackId.size() > 0 && data.trackId.size() <= 128 &&
+             data.userId is string && data.userId.size() > 0 && data.userId.size() <= 128;
+    }
+
+    match /votes/{voteId} {
+      allow read: if true;
+      allow create: if isSignedIn() &&
+                    isValidId(voteId) &&
+                    isValidVote(incoming()) &&
+                    incoming().userId == request.auth.uid;
+      allow delete: if isSignedIn() && existing().userId == request.auth.uid;
+    }
+
+    // CREATOR ROYALTIES
+    match /royalties/{creatorId} {
+      allow read: if isSignedIn() && (request.auth.uid == creatorId);
+      allow write: if isSignedIn() && (request.auth.uid == creatorId);
+    }
+  }
+}

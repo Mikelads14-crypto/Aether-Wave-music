@@ -1,0 +1,121 @@
+{
+  "entities": {
+    "track": {
+      "title": "Track",
+      "description": "An AI-generated audio track published to the platform",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 100 },
+        "artistName": { "type": "string", "maxLength": 100 },
+        "creatorId": { "type": "string", "maxLength": 128 },
+        "releaseType": { "type": "string", "enum": ["single", "ep", "album"] },
+        "albumId": { "type": "string", "maxLength": 128 },
+        "albumTitle": { "type": "string", "maxLength": 100 },
+        "coverUrl": { "type": "string", "maxLength": 500 },
+        "genre": { "type": "string", "maxLength": 50 },
+        "aiTool": { "type": "string", "maxLength": 80 },
+        "prompt": { "type": "string", "maxLength": 1000 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "isExplicit": { "type": "boolean" },
+        "playCount": { "type": "number" },
+        "voteCount": { "type": "number" },
+        "audioPreset": { "type": "string", "maxLength": 60 },
+        "bpm": { "type": "number" },
+        "duration": { "type": "number" },
+        "scheduledReleaseDate": { "type": "string", "maxLength": 60 },
+        "status": { "type": "string", "enum": ["published", "scheduled"] },
+        "createdAt": { "type": "string", "maxLength": 60 }
+      },
+      "required": ["title", "artistName", "creatorId", "releaseType", "aiTool", "isExplicit", "playCount", "voteCount", "status"]
+    },
+    "album": {
+      "title": "Album or EP",
+      "description": "An album or EP collection of tracks",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 100 },
+        "artistName": { "type": "string", "maxLength": 100 },
+        "creatorId": { "type": "string", "maxLength": 128 },
+        "releaseType": { "type": "string", "enum": ["ep", "album"] },
+        "coverUrl": { "type": "string", "maxLength": 500 },
+        "genre": { "type": "string", "maxLength": 50 },
+        "aiTool": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "isExplicit": { "type": "boolean" },
+        "tracksCount": { "type": "number" },
+        "totalPlays": { "type": "number" },
+        "totalVotes": { "type": "number" },
+        "scheduledReleaseDate": { "type": "string", "maxLength": 60 },
+        "status": { "type": "string", "enum": ["published", "scheduled"] },
+        "createdAt": { "type": "string", "maxLength": 60 }
+      },
+      "required": ["title", "artistName", "creatorId", "releaseType", "aiTool", "isExplicit", "status"]
+    },
+    "playlist": {
+      "title": "User Playlist",
+      "description": "A curated collection of tracks created by a user",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 100 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "creatorId": { "type": "string", "maxLength": 128 },
+        "creatorName": { "type": "string", "maxLength": 100 },
+        "coverUrl": { "type": "string", "maxLength": 500 },
+        "isPublic": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 60 },
+        "updatedAt": { "type": "string", "maxLength": 60 }
+      },
+      "required": ["title", "creatorId", "isPublic"]
+    },
+    "vote": {
+      "title": "Track Vote",
+      "description": "A vote cast by a user for a specific track",
+      "type": "object",
+      "properties": {
+        "trackId": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 60 }
+      },
+      "required": ["trackId", "userId"]
+    },
+    "royaltySummary": {
+      "title": "Creator Royalty Summary",
+      "description": "Calculated earnings and stream metrics for a creator",
+      "type": "object",
+      "properties": {
+        "creatorId": { "type": "string", "maxLength": 128 },
+        "creatorName": { "type": "string", "maxLength": 100 },
+        "totalPlays": { "type": "number" },
+        "totalVotes": { "type": "number" },
+        "ratePerStream": { "type": "number" },
+        "estimatedEarnings": { "type": "number" },
+        "paidEarnings": { "type": "number" },
+        "pendingEarnings": { "type": "number" },
+        "lastCalculatedAt": { "type": "string", "maxLength": 60 }
+      },
+      "required": ["creatorId", "totalPlays", "estimatedEarnings"]
+    }
+  },
+  "firestore": {
+    "/tracks/{trackId}": {
+      "schema": "track",
+      "description": "Public AI music tracks library"
+    },
+    "/albums/{albumId}": {
+      "schema": "album",
+      "description": "Public AI albums and EPs collections"
+    },
+    "/playlists/{playlistId}": {
+      "schema": "playlist",
+      "description": "User created playlists"
+    },
+    "/votes/{voteId}": {
+      "schema": "vote",
+      "description": "User track votes"
+    },
+    "/royalties/{creatorId}": {
+      "schema": "royaltySummary",
+      "description": "Creator royalty metrics"
+    }
+  }
+}

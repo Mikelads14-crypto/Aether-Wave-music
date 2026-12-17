@@ -1,0 +1,6 @@
+{
+  "name": "AetherWave - AI Music Publishing & Discovery",
+  "description": "Premier publishing platform for AI-generated music. Stream singles, EPs, and albums, vote on charts, apply live AudioMod effects, and track creator royalties.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
