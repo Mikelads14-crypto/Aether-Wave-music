@@ -19,7 +19,7 @@ import { AddToPlaylistModal } from './components/AddToPlaylistModal';
 import { ArtistProfileModal } from './components/ArtistProfileModal';
 import { AuthGate } from './components/AuthGate';
 import { Track, Album, Artist } from './types/music';
-import { Radio } from 'lucide-react';
+import { Radio, AlertTriangle, X } from 'lucide-react';
 
 interface ErrorBoundaryState {
   hasError: boolean;
@@ -68,7 +68,18 @@ function makeHandle(name: string): string {
 }
 
 function MainApp() {
-  const { user, authReady, activeTrack, tracks, albums, artistProfiles, getFollowerCount, followedArtistIds } = useMusic();
+  const {
+    user,
+    authReady,
+    activeTrack,
+    tracks,
+    albums,
+    artistProfiles,
+    getFollowerCount,
+    followedArtistIds,
+    syncError,
+    clearSyncError,
+  } = useMusic();
   const [currentTab, setCurrentTab] = useState<string>('explore');
   const [isPublishOpen, setIsPublishOpen] = useState(false);
   const [targetAlbumForDisc, setTargetAlbumForDisc] = useState<Album | null>(null);
@@ -77,6 +88,9 @@ function MainApp() {
   const [selectedArtistRef, setSelectedArtistRef] = useState<{ id: string; name?: string } | null>(
     null
   );
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchSubmitToken, setSearchSubmitToken] = useState(0);
+  const [pendingAlbumId, setPendingAlbumId] = useState<string | null>(null);
 
   // Derive live artist profile from saved profiles and actual published releases
   const selectedArtist: Artist | null = useMemo(() => {
@@ -90,7 +104,7 @@ function MainApp() {
       (a) => a.creatorId === id || (!prof && hintName && a.artistName.toLowerCase() === hintName.toLowerCase())
     );
 
-    const isCurrentUser = Boolean(user && (user.uid === id || id === 'creator-current'));
+    const isCurrentUser = Boolean(user && user.uid === id);
     const name =
       prof?.name ||
       artistTracks[0]?.artistName ||
@@ -189,6 +203,16 @@ function MainApp() {
     setSelectedArtistRef({ id: creatorId, name: artistName });
   };
 
+  const handleSubmitSearch = () => {
+    setCurrentTab('explore');
+    setSearchSubmitToken((n) => n + 1);
+  };
+
+  const handleSelectAlbumFromSearch = (album: Album) => {
+    setCurrentTab('explore');
+    setPendingAlbumId(album.id);
+  };
+
   return (
     <div className="min-h-screen bg-neutral-950 text-neutral-100 flex flex-col selection:bg-cyan-500/30 selection:text-cyan-200">
       <Header
@@ -196,9 +220,35 @@ function MainApp() {
         setCurrentTab={setCurrentTab}
         onOpenPublish={openNewPublish}
         onOpenMyProfile={() => handleViewArtist(user.uid, user.displayName || undefined)}
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        onSubmitSearch={handleSubmitSearch}
+        onSelectTrack={(t) => setSelectedTrackForDetails(t)}
+        onSelectAlbum={handleSelectAlbumFromSearch}
+        onViewArtist={handleViewArtist}
       />
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 pt-6 pb-28">
+        {syncError && (
+          <div
+            role="status"
+            className="mb-5 flex items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-amber-950/50 border border-amber-800/70 text-amber-200 text-xs"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+              <span className="truncate">{syncError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={clearSyncError}
+              aria-label="Dismiss message"
+              className="p-1 text-amber-300/80 hover:text-amber-100 rounded transition-colors shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
         {currentTab === 'explore' && (
           <ExploreView
             onOpenAudioMod={() => setCurrentTab('audiomod')}
@@ -207,6 +257,11 @@ function MainApp() {
             onOpenPublish={openNewPublish}
             onViewArtist={handleViewArtist}
             onAddDiscToAlbum={openAddDisc}
+            searchQuery={searchQuery}
+            onSearchChange={setSearchQuery}
+            searchSubmitToken={searchSubmitToken}
+            pendingAlbumId={pendingAlbumId}
+            onClearPendingAlbum={() => setPendingAlbumId(null)}
           />
         )}
 

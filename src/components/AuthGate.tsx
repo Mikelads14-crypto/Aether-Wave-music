@@ -1,12 +1,13 @@
 import React, { useState } from 'react';
 import { useMusic } from '../context/MusicContext';
-import { Radio, CheckCircle2 } from 'lucide-react';
+import { Radio, CheckCircle2, AlertCircle } from 'lucide-react';
 
 export const AuthGate: React.FC = () => {
-  const { signInWithGoogle } = useMusic();
+  const { signInWithGoogle, authError, clearAuthError, continueOfflinePreview } = useMusic();
   const [isLoading, setIsLoading] = useState(false);
 
   const handleSignIn = async () => {
+    clearAuthError();
     setIsLoading(true);
     try {
       await signInWithGoogle();
@@ -14,6 +15,10 @@ export const AuthGate: React.FC = () => {
       setIsLoading(false);
     }
   };
+
+  const canOfferLocalPreview = Boolean(
+    authError && /popup|authorized|domain/i.test(authError)
+  );
 
   return (
     <div className="min-h-screen bg-neutral-950 text-neutral-100 flex flex-col justify-center items-center p-4 relative overflow-hidden select-none">
@@ -56,9 +61,20 @@ export const AuthGate: React.FC = () => {
           </div>
         </div>
 
+        {authError && (
+          <div
+            role="alert"
+            className="flex items-start gap-2.5 text-left text-xs text-red-200 bg-red-950/50 border border-red-800/70 rounded-xl p-3.5 select-text"
+          >
+            <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+            <span className="leading-relaxed">{authError}</span>
+          </div>
+        )}
+
         {/* Mandatory Sign In Button */}
-        <div className="space-y-3 pt-2">
+        <div className="space-y-3 pt-1">
           <button
+            type="button"
             onClick={handleSignIn}
             disabled={isLoading}
             className="w-full flex items-center justify-center gap-3 py-3.5 px-6 rounded-xl bg-white hover:bg-neutral-100 text-neutral-950 font-bold text-sm shadow-xl transition-all active:scale-[0.98] disabled:opacity-50"
@@ -81,11 +97,26 @@ export const AuthGate: React.FC = () => {
                 d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
               />
             </svg>
-            <span>{isLoading ? 'Authenticating...' : 'Sign Up with Google to Continue'}</span>
+            <span>{isLoading ? 'Authenticating...' : 'Continue with Google'}</span>
           </button>
 
+          {canOfferLocalPreview && (
+            <div className="space-y-1">
+              <button
+                type="button"
+                onClick={continueOfflinePreview}
+                className="w-full py-2.5 px-4 rounded-xl bg-neutral-800/80 hover:bg-neutral-800 border border-neutral-700 text-neutral-200 text-xs font-semibold transition-colors"
+              >
+                Continue in local-only preview
+              </button>
+              <p className="text-[10px] text-neutral-500">
+                Local preview stays on this browser and will not sync published songs to other accounts.
+              </p>
+            </div>
+          )}
+
           <p className="text-[11px] text-neutral-500 font-mono">
-            Sign-up is required to publish audio, cast votes, and customize AudioMod sound.
+            Sign in with Google to publish audio, see shared releases, vote, and follow artists.
           </p>
         </div>
       </div>

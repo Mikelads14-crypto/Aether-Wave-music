@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useMusic } from '../context/MusicContext';
 import { Track, Album } from '../types/music';
 import { GENRE_GROUPS, ALL_GENRES } from '../lib/genres';
@@ -32,6 +32,11 @@ interface ExploreViewProps {
   onOpenPublish: () => void;
   onViewArtist: (creatorId: string, artistName?: string) => void;
   onAddDiscToAlbum: (album: Album) => void;
+  searchQuery?: string;
+  onSearchChange?: (query: string) => void;
+  searchSubmitToken?: number;
+  pendingAlbumId?: string | null;
+  onClearPendingAlbum?: () => void;
 }
 
 type FilterType = 'all' | 'following' | 'single' | 'ep' | 'album' | 'deluxe' | 'scheduled';
@@ -70,6 +75,11 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   onOpenPublish,
   onViewArtist,
   onAddDiscToAlbum,
+  searchQuery: controlledSearchQuery,
+  onSearchChange,
+  searchSubmitToken = 0,
+  pendingAlbumId,
+  onClearPendingAlbum,
 }) => {
   const {
     tracks,
@@ -95,12 +105,33 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
 
   const [activeFilter, setActiveFilter] = useState<FilterType>('all');
   const [selectedGenre, setSelectedGenre] = useState<string>('all');
-  const [searchQuery, setSearchQuery] = useState('');
+  const [localSearchQuery, setLocalSearchQuery] = useState('');
   const [selectedAlbumId, setSelectedAlbumId] = useState<string | null>(null);
   const [lightboxSrc, setLightboxSrc] = useState<string | null>(null);
   const [confirmDeleteTrackId, setConfirmDeleteTrackId] = useState<string | null>(null);
   const [confirmDeleteAlbumId, setConfirmDeleteAlbumId] = useState<string | null>(null);
   const [updatingAlbumCover, setUpdatingAlbumCover] = useState(false);
+
+  const searchQuery =
+    controlledSearchQuery !== undefined ? controlledSearchQuery : localSearchQuery;
+  const setSearchQuery = onSearchChange || setLocalSearchQuery;
+
+  useEffect(() => {
+    if (searchSubmitToken > 0) {
+      setActiveFilter('all');
+      setSelectedGenre('all');
+      setSelectedAlbumId(null);
+    }
+  }, [searchSubmitToken]);
+
+  useEffect(() => {
+    if (pendingAlbumId) {
+      setSelectedAlbumId(pendingAlbumId);
+      setConfirmDeleteAlbumId(null);
+      setConfirmDeleteTrackId(null);
+      onClearPendingAlbum?.();
+    }
+  }, [pendingAlbumId, onClearPendingAlbum]);
 
   const selectedAlbum = selectedAlbumId ? albums.find((a) => a.id === selectedAlbumId) || null : null;
 
@@ -215,11 +246,22 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
     return true;
   });
 
+  const isSearching = searchQuery.trim().length > 0;
+  const visibleArtists = isSearching
+    ? featuredArtists.filter((ar) => {
+        const q = searchQuery.trim().toLowerCase();
+        return (
+          ar.name.toLowerCase().includes(q) ||
+          ar.genre.toLowerCase().includes(q)
+        );
+      })
+    : featuredArtists;
+
   const featuredTrack =
     tracks.find((t) => !isExplicitFilterClean || !t.isExplicit) || null;
   const hasAnyReleases = tracks.length > 0 || albums.length > 0;
   const hasActiveFilters =
-    activeFilter !== 'all' || selectedGenre !== 'all' || searchQuery.trim().length > 0;
+    activeFilter !== 'all' || selectedGenre !== 'all' || isSearching;
 
   const clearFilters = () => {
     setActiveFilter('all');
@@ -266,8 +308,29 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
 
   return (
     <div className="space-y-10 pb-16">
-      {/* Hero Showcase: Featured Release OR Empty Welcome Banner */}
-      {featuredTrack ? (
+      {/* Hero Showcase: Compact Search Summary, Featured Release, OR Empty Welcome Banner */}
+      {isSearching ? (
+        <section className="rounded-2xl border border-neutral-800 bg-neutral-900/70 px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="text-lg sm:text-xl font-bold text-white truncate">
+              Search results for &ldquo;{searchQuery.trim()}&rdquo;
+            </h1>
+            <p className="text-xs text-neutral-400 font-mono tabular-nums">
+              {filteredTracks.length} {filteredTracks.length === 1 ? 'track' : 'tracks'} ·{' '}
+              {filteredAlbums.length} {filteredAlbums.length === 1 ? 'collection' : 'collections'} ·{' '}
+              {visibleArtists.length} {visibleArtists.length === 1 ? 'artist' : 'artists'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSearchQuery('')}
+            className="inline-flex items-center gap-1.5 self-start sm:self-auto px-3 py-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-xs font-semibold text-neutral-200 transition-colors shrink-0"
+          >
+            <X className="w-3.5 h-3.5" />
+            <span>Clear Search</span>
+          </button>
+        </section>
+      ) : featuredTrack ? (
         <section className="relative overflow-hidden rounded-2xl border border-neutral-800 bg-gradient-to-br from-neutral-900 via-neutral-900/90 to-neutral-950 p-6 md:p-8">
           <div className="absolute top-0 right-0 w-96 h-96 bg-cyan-500/10 rounded-full blur-3xl pointer-events-none" />
           <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
@@ -533,21 +596,31 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
               placeholder="Search title, artist, AI tool..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-9 pr-4 py-2 bg-neutral-900 border border-neutral-800 rounded-xl text-xs text-neutral-200 placeholder-neutral-500 focus:outline-none focus:border-cyan-500/80 transition-colors"
+              className="w-full pl-9 pr-8 py-2 bg-neutral-900 border border-neutral-800 rounded-xl text-xs text-neutral-200 placeholder-neutral-500 focus:outline-none focus:border-cyan-500/80 transition-colors"
             />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label="Clear search"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 text-neutral-500 hover:text-neutral-200 transition-colors"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
         </div>
       </div>
 
       {/* Artists Strip */}
-      {featuredArtists.length > 0 && (
+      {visibleArtists.length > 0 && (
         <section className="space-y-3">
           <h2 className="text-sm font-mono uppercase tracking-wider text-neutral-400 font-semibold flex items-center gap-2">
             <Users className="w-4 h-4 text-cyan-400" />
-            <span>Artists</span>
+            <span>{isSearching ? 'Matching Artists' : 'Artists'}</span>
           </h2>
           <div className="flex items-start gap-4 overflow-x-auto custom-scrollbar pb-2">
-            {featuredArtists.map((artist) => {
+            {visibleArtists.map((artist) => {
               const followers = getFollowerCount(artist.id);
               const following = isFollowingArtist(artist.id);
               const isOwn = canManageContent(artist.id);
