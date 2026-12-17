@@ -95,6 +95,7 @@
         "genre": { "type": "string", "maxLength": 60 },
         "galleryImages": { "type": "array" },
         "galleryMediaIds": { "type": "array" },
+        "followerCount": { "type": "number" },
         "updatedAt": { "type": "string", "maxLength": 60 }
       },
       "required": ["id", "name", "aboutArtist"]
@@ -127,6 +128,17 @@
         "createdAt": { "type": "string", "maxLength": 60 }
       },
       "required": ["trackId", "userId"]
+    },
+    "follow": {
+      "title": "Artist Follow",
+      "description": "Follow relationship between a signed-in listener and an artist (keyed as followerId_artistId)",
+      "type": "object",
+      "properties": {
+        "followerId": { "type": "string", "maxLength": 128 },
+        "artistId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 60 }
+      },
+      "required": ["followerId", "artistId"]
     }
   },
   "firestore": {
@@ -149,6 +161,10 @@
     "/votes/{voteId}": {
       "schema": "vote",
       "description": "User track votes"
+    },
+    "/follows/{followId}": {
+      "schema": "follow",
+      "description": "User-to-artist follow relationships"
     }
   }
 }

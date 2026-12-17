@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useMusic, DraftDiscInput } from '../context/MusicContext';
 import { Album, AlbumEdition, ReleaseType } from '../types/music';
 import { GENRE_GROUPS, ALL_GENRES } from '../lib/genres';
+import { fileToImageDataUrl } from '../lib/mediaStore';
 import { Artwork, ArtistAvatar } from './MediaFallback';
 import {
   X,
@@ -412,51 +413,77 @@ export const PublishModal: React.FC<PublishModalProps> = ({ isOpen, onClose, exi
     }
   };
 
-  const ingestCoverImage = (file: File) => {
+  const ingestCoverImage = async (file: File) => {
     setFormError('');
     if (!isImageFile(file)) {
       setFormError('Please select a valid image file for cover art (.jpg, .png, .webp, .avif).');
       return;
     }
-    setCoverFile(file);
-    setCoverPreviewUrl(URL.createObjectURL(file));
+    try {
+      const previewUrl = await fileToImageDataUrl(file, 900);
+      setCoverFile(file);
+      setCoverPreviewUrl(previewUrl);
+    } catch {
+      setFormError('Could not read the selected cover art image.');
+    }
   };
 
-  const ingestDiscCover = (discKey: string, file: File) => {
+  const ingestDiscCover = async (discKey: string, file: File) => {
     setFormError('');
     if (!isImageFile(file)) {
       setFormError('Please select a valid image file for the disc cover.');
       return;
     }
-    const url = URL.createObjectURL(file);
-    setDiscs((prev) =>
-      prev.map((d) => (d.key === discKey ? { ...d, coverFile: file, coverPreviewUrl: url } : d))
-    );
+    try {
+      const url = await fileToImageDataUrl(file, 900);
+      setDiscs((prev) =>
+        prev.map((d) => (d.key === discKey ? { ...d, coverFile: file, coverPreviewUrl: url } : d))
+      );
+    } catch {
+      setFormError('Could not read the selected disc cover image.');
+    }
   };
 
-  const ingestArtistImage = (file: File) => {
+  const ingestArtistImage = async (file: File) => {
     setFormError('');
     if (!isImageFile(file)) {
       setFormError('Please select a valid image file for the artist image.');
       return;
     }
-    setArtistImageFile(file);
-    setArtistImagePreviewUrl(URL.createObjectURL(file));
-    setArtistAvatarMediaId(undefined);
+    try {
+      const previewUrl = await fileToImageDataUrl(file, 512);
+      setArtistImageFile(file);
+      setArtistImagePreviewUrl(previewUrl);
+      setArtistAvatarMediaId(undefined);
+    } catch {
+      setFormError('Could not read the selected artist image.');
+    }
   };
 
-  const ingestGalleryImages = (fileList: FileList | File[]) => {
+  const ingestGalleryImages = async (fileList: FileList | File[]) => {
     setFormError('');
     const valid = Array.from(fileList).filter(isImageFile);
     if (valid.length === 0) {
       setFormError('Please select valid image files for the gallery.');
       return;
     }
-    const items: DraftGalleryItem[] = valid.slice(0, 12).map((file) => ({
-      key: `gal-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      file,
-      previewUrl: URL.createObjectURL(file),
-    }));
+    const items: DraftGalleryItem[] = [];
+    for (const file of valid.slice(0, 12)) {
+      try {
+        const previewUrl = await fileToImageDataUrl(file, 900);
+        items.push({
+          key: `gal-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          file,
+          previewUrl,
+        });
+      } catch {
+        // skip unreadable image
+      }
+    }
+    if (items.length === 0) {
+      setFormError('Could not read the selected gallery image(s).');
+      return;
+    }
     setGalleryItems((prev) => [...prev, ...items].slice(0, 12));
   };
 

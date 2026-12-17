@@ -1,6 +1,16 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
 import { User, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
-import { doc, setDoc, updateDoc, increment } from 'firebase/firestore';
+import {
+  doc,
+  setDoc,
+  updateDoc,
+  deleteDoc,
+  increment,
+  collection,
+  query,
+  where,
+  getDocs,
+} from 'firebase/firestore';
 import { auth, db, googleProvider } from '../lib/firebase';
 import {
   Track,
@@ -13,7 +23,13 @@ import {
 } from '../types/music';
 import { INITIAL_TRACKS, INITIAL_ALBUMS, INITIAL_PLAYLISTS } from '../lib/initialData';
 import { audioEngine, AudioModSettings, defaultAudioMod } from '../lib/audioEngine';
-import { createMediaId, getMediaBlobUrl, saveMediaBlob } from '../lib/mediaStore';
+import {
+  createMediaId,
+  deleteMediaBlob,
+  getMediaBlobUrl,
+  saveImageMedia,
+  saveMediaBlob,
+} from '../lib/mediaStore';
 
 export interface DraftTrackInput {
   title: string;
@@ -99,6 +115,8 @@ interface MusicContextType {
   waves: WaveVideo[];
   artistProfiles: Record<string, ArtistProfile>;
   userVotes: Set<string>;
+  followedArtistIds: Set<string>;
+  followerCounts: Record<string, number>;
   activeTrack: Track | null;
   isPlaying: boolean;
   currentTime: number;
@@ -119,12 +137,20 @@ interface MusicContextType {
   playPrevious: () => void;
   queue: Track[];
 
-  // Voting
+  // Voting & Followers
   toggleVote: (trackId: string) => Promise<void>;
+  isFollowingArtist: (artistId: string) => boolean;
+  getFollowerCount: (artistId: string) => number;
+  toggleFollowArtist: (artistId: string) => Promise<void>;
 
-  // Publishing & Discs
+  // Publishing, Discs & Management
+  canManageContent: (creatorId: string) => boolean;
   publishTrackOrAlbum: (data: PublishReleaseInput) => Promise<{ primaryTrackId: string; albumId?: string }>;
   addDiscToAlbum: (albumId: string, data: AddDiscToAlbumInput) => Promise<void>;
+  updateTrackCover: (trackId: string, file: File) => Promise<void>;
+  updateAlbumCover: (albumId: string, file: File) => Promise<void>;
+  deleteTrack: (trackId: string) => Promise<void>;
+  deleteAlbum: (albumId: string) => Promise<void>;
   saveArtistProfile: (data: SaveArtistProfileInput) => Promise<ArtistProfile>;
 
   // Waves Video Shorts (<= 1 min)
@@ -154,6 +180,8 @@ const STORAGE_KEY_PLAYLISTS = 'aetherwave_playlists_v3';
 const STORAGE_KEY_WAVES = 'aetherwave_waves_v3';
 const STORAGE_KEY_VOTES = 'aetherwave_votes_v3';
 const STORAGE_KEY_ARTISTS = 'aetherwave_artists_v3';
+const STORAGE_KEY_FOLLOWS = 'aetherwave_follows_v3';
+const STORAGE_KEY_FOLLOWER_COUNTS = 'aetherwave_follower_counts_v3';
 
 function safeParse<T>(raw: string | null, fallback: T): T {
   if (!raw) return fallback;
@@ -168,27 +196,54 @@ function isBlobUrl(val: unknown): val is string {
   return typeof val === 'string' && val.startsWith('blob:');
 }
 
-function sanitizeForStorage<T>(value: T): T {
+function isDataUrl(val: unknown): val is string {
+  return typeof val === 'string' && val.startsWith('data:');
+}
+
+function sanitizeValue<T>(value: T, stripDataUrls: boolean): T {
   if (value === null || value === undefined) return value;
-  if (isBlobUrl(value)) return '' as unknown as T;
+  if (isBlobUrl(value) || (stripDataUrls && isDataUrl(value))) return '' as unknown as T;
   if (Array.isArray(value)) {
     return value
-      .map((item) => sanitizeForStorage(item))
+      .map((item) => sanitizeValue(item, stripDataUrls))
       .filter((item) => item !== undefined && item !== '') as unknown as T;
   }
   if (typeof value === 'object') {
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
       if (v === undefined) continue;
-      if (isBlobUrl(v)) {
+      if (isBlobUrl(v) || (stripDataUrls && isDataUrl(v))) {
         out[k] = '';
       } else {
-        out[k] = sanitizeForStorage(v);
+        out[k] = sanitizeValue(v, stripDataUrls);
       }
     }
     return out as T;
   }
   return value;
+}
+
+/** Keeps compact `data:image/...` URLs for instant rendering; strips dead `blob:` URLs. */
+function sanitizeForLocalStorage<T>(value: T): T {
+  return sanitizeValue(value, false);
+}
+
+/** Strips both `blob:` and `data:` URLs to respect Firestore 1MB docs and URL length rules. */
+function sanitizeForFirestore<T>(value: T): T {
+  return sanitizeValue(value, true);
+}
+
+function safeSetLocalStorage(key: string, value: unknown): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(sanitizeForLocalStorage(value)));
+  } catch {
+    // QuotaExceededError fallback: strip inline data URLs while keeping *MediaId for IndexedDB
+    try {
+      localStorage.setItem(key, JSON.stringify(sanitizeForFirestore(value)));
+    } catch {
+      // ignore if storage is completely unavailable
+    }
+  }
 }
 
 function makeHandle(name: string): string {
@@ -204,24 +259,31 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [authReady, setAuthReady] = useState(false);
 
   const [tracks, setTracks] = useState<Track[]>(() =>
-    sanitizeForStorage(safeParse(localStorage.getItem(STORAGE_KEY_TRACKS), INITIAL_TRACKS))
+    sanitizeForLocalStorage(safeParse(localStorage.getItem(STORAGE_KEY_TRACKS), INITIAL_TRACKS))
   );
   const [albums, setAlbums] = useState<Album[]>(() =>
-    sanitizeForStorage(safeParse(localStorage.getItem(STORAGE_KEY_ALBUMS), INITIAL_ALBUMS))
+    sanitizeForLocalStorage(safeParse(localStorage.getItem(STORAGE_KEY_ALBUMS), INITIAL_ALBUMS))
   );
   const [playlists, setPlaylists] = useState<Playlist[]>(() =>
-    sanitizeForStorage(safeParse(localStorage.getItem(STORAGE_KEY_PLAYLISTS), INITIAL_PLAYLISTS))
+    sanitizeForLocalStorage(safeParse(localStorage.getItem(STORAGE_KEY_PLAYLISTS), INITIAL_PLAYLISTS))
   );
   const [waves, setWaves] = useState<WaveVideo[]>(() =>
-    sanitizeForStorage(safeParse(localStorage.getItem(STORAGE_KEY_WAVES), []))
+    sanitizeForLocalStorage(safeParse(localStorage.getItem(STORAGE_KEY_WAVES), []))
   );
   const [artistProfiles, setArtistProfiles] = useState<Record<string, ArtistProfile>>(() =>
-    sanitizeForStorage(safeParse(localStorage.getItem(STORAGE_KEY_ARTISTS), {}))
+    sanitizeForLocalStorage(safeParse(localStorage.getItem(STORAGE_KEY_ARTISTS), {}))
   );
   const [userVotes, setUserVotes] = useState<Set<string>>(() => {
     const arr = safeParse<string[]>(localStorage.getItem(STORAGE_KEY_VOTES), []);
     return new Set(arr);
   });
+  const [followedArtistIds, setFollowedArtistIds] = useState<Set<string>>(() => {
+    const arr = safeParse<string[]>(localStorage.getItem(STORAGE_KEY_FOLLOWS), []);
+    return new Set(arr);
+  });
+  const [followerCounts, setFollowerCounts] = useState<Record<string, number>>(() =>
+    safeParse<Record<string, number>>(localStorage.getItem(STORAGE_KEY_FOLLOWER_COUNTS), {})
+  );
 
   const [activeTrackId, setActiveTrackId] = useState<string | null>(() => {
     const initial = safeParse<Track[]>(localStorage.getItem(STORAGE_KEY_TRACKS), INITIAL_TRACKS);
@@ -253,16 +315,27 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setPlaybackError(null);
   }, []);
 
-  // Rehydrate persisted IndexedDB media blobs once on mount
+  // Rehydrate persisted IndexedDB media once on mount (preserving valid inline data URLs)
   useEffect(() => {
     if (didHydrateRef.current) return;
     didHydrateRef.current = true;
     let cancelled = false;
 
-    const resolveGallery = async (existing?: string[], mediaIds?: string[]) => {
-      if (!mediaIds || mediaIds.length === 0) return existing || [];
-      const urls = await Promise.all(mediaIds.map((id) => getMediaBlobUrl(id)));
-      return urls.filter(Boolean);
+    const resolveSingle = async (current?: string, mediaId?: string): Promise<string> => {
+      if (current && !isBlobUrl(current)) return current;
+      if (mediaId) return (await getMediaBlobUrl(mediaId)) || '';
+      return '';
+    };
+
+    const resolveGallery = async (existing?: string[], mediaIds?: string[]): Promise<string[]> => {
+      const cleanExisting = (existing || []).map((u) => (isBlobUrl(u) ? '' : u));
+      const ids = mediaIds || [];
+      const count = Math.max(cleanExisting.length, ids.length);
+      if (count === 0) return [];
+      const resolved = await Promise.all(
+        Array.from({ length: count }, (_, idx) => resolveSingle(cleanExisting[idx], ids[idx]))
+      );
+      return resolved.filter(Boolean);
     };
 
     const hydrate = async () => {
@@ -275,18 +348,18 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const hydratedTracks = await Promise.all(
         storedTracks.map(async (t) => {
           const [audioUrl, coverUrl, artistAvatarUrl, videoUrl, galleryImages] = await Promise.all([
-            t.audioMediaId ? getMediaBlobUrl(t.audioMediaId) : Promise.resolve(isBlobUrl(t.audioUrl) ? '' : t.audioUrl || ''),
-            t.coverMediaId ? getMediaBlobUrl(t.coverMediaId) : Promise.resolve(isBlobUrl(t.coverUrl) ? '' : t.coverUrl || ''),
-            t.artistAvatarMediaId ? getMediaBlobUrl(t.artistAvatarMediaId) : Promise.resolve(isBlobUrl(t.artistAvatarUrl) ? '' : t.artistAvatarUrl || ''),
-            t.videoMediaId ? getMediaBlobUrl(t.videoMediaId) : Promise.resolve(isBlobUrl(t.videoUrl) ? '' : t.videoUrl || ''),
+            resolveSingle(t.audioUrl, t.audioMediaId),
+            resolveSingle(t.coverUrl, t.coverMediaId),
+            resolveSingle(t.artistAvatarUrl, t.artistAvatarMediaId),
+            resolveSingle(t.videoUrl, t.videoMediaId),
             resolveGallery(t.galleryImages, t.galleryMediaIds),
           ]);
           return {
-            ...t,
-            audioUrl: audioUrl || (isBlobUrl(t.audioUrl) ? '' : t.audioUrl),
-            coverUrl: coverUrl || (isBlobUrl(t.coverUrl) ? '' : t.coverUrl),
-            artistAvatarUrl: artistAvatarUrl || (isBlobUrl(t.artistAvatarUrl) ? '' : t.artistAvatarUrl),
-            videoUrl: videoUrl || (isBlobUrl(t.videoUrl) ? '' : t.videoUrl),
+            id: t.id,
+            audioUrl,
+            coverUrl,
+            artistAvatarUrl,
+            videoUrl,
             galleryImages,
           };
         })
@@ -295,70 +368,137 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const hydratedAlbums = await Promise.all(
         storedAlbums.map(async (a) => {
           const [coverUrl, artistAvatarUrl, galleryImages, discs] = await Promise.all([
-            a.coverMediaId ? getMediaBlobUrl(a.coverMediaId) : Promise.resolve(isBlobUrl(a.coverUrl) ? '' : a.coverUrl || ''),
-            a.artistAvatarMediaId ? getMediaBlobUrl(a.artistAvatarMediaId) : Promise.resolve(isBlobUrl(a.artistAvatarUrl) ? '' : a.artistAvatarUrl || ''),
+            resolveSingle(a.coverUrl, a.coverMediaId),
+            resolveSingle(a.artistAvatarUrl, a.artistAvatarMediaId),
             resolveGallery(a.galleryImages, a.galleryMediaIds),
             a.discs
               ? Promise.all(
                   a.discs.map(async (d) => ({
-                    ...d,
-                    coverUrl: d.coverMediaId
-                      ? await getMediaBlobUrl(d.coverMediaId)
-                      : isBlobUrl(d.coverUrl)
-                      ? ''
-                      : d.coverUrl || '',
+                    discNumber: d.discNumber,
+                    coverUrl: await resolveSingle(d.coverUrl, d.coverMediaId),
                   }))
                 )
               : Promise.resolve(undefined),
           ]);
-          return {
-            ...a,
-            coverUrl: coverUrl || '',
-            artistAvatarUrl: artistAvatarUrl || '',
-            galleryImages,
-            discs,
-          };
+          return { id: a.id, coverUrl, artistAvatarUrl, galleryImages, discs };
         })
       );
 
       const hydratedPlaylists = await Promise.all(
-        storedPlaylists.map(async (p) => {
-          const coverUrl = p.coverMediaId
-            ? await getMediaBlobUrl(p.coverMediaId)
-            : isBlobUrl(p.coverUrl)
-            ? ''
-            : p.coverUrl || '';
-          return { ...p, coverUrl };
-        })
+        storedPlaylists.map(async (p) => ({
+          id: p.id,
+          coverUrl: await resolveSingle(p.coverUrl, p.coverMediaId),
+        }))
       );
 
       const hydratedWaves = await Promise.all(
         storedWaves.map(async (w) => {
           const [videoUrl, coverUrl] = await Promise.all([
-            w.videoMediaId ? getMediaBlobUrl(w.videoMediaId) : Promise.resolve(isBlobUrl(w.videoUrl) ? '' : w.videoUrl || ''),
-            w.coverMediaId ? getMediaBlobUrl(w.coverMediaId) : Promise.resolve(isBlobUrl(w.coverUrl) ? '' : w.coverUrl || ''),
+            resolveSingle(w.videoUrl, w.videoMediaId),
+            resolveSingle(w.coverUrl, w.coverMediaId),
           ]);
-          return { ...w, videoUrl, coverUrl };
+          return { id: w.id, videoUrl, coverUrl };
         })
       );
 
-      const hydratedArtistsEntries = await Promise.all(
+      const hydratedArtists = await Promise.all(
         Object.entries(storedArtists).map(async ([id, prof]) => {
           const [avatarUrl, headerUrl, galleryImages] = await Promise.all([
-            prof.avatarMediaId ? getMediaBlobUrl(prof.avatarMediaId) : Promise.resolve(isBlobUrl(prof.avatarUrl) ? '' : prof.avatarUrl || ''),
-            prof.headerMediaId ? getMediaBlobUrl(prof.headerMediaId) : Promise.resolve(isBlobUrl(prof.headerUrl) ? '' : prof.headerUrl || ''),
+            resolveSingle(prof.avatarUrl, prof.avatarMediaId),
+            resolveSingle(prof.headerUrl, prof.headerMediaId),
             resolveGallery(prof.galleryImages, prof.galleryMediaIds),
           ]);
-          return [id, { ...prof, avatarUrl, headerUrl, galleryImages }] as const;
+          return [id, { avatarUrl, headerUrl, galleryImages }] as const;
         })
       );
 
       if (cancelled) return;
-      if (hydratedTracks.length > 0) setTracks(hydratedTracks);
-      if (hydratedAlbums.length > 0) setAlbums(hydratedAlbums);
-      if (hydratedPlaylists.length > 0) setPlaylists(hydratedPlaylists);
-      if (hydratedWaves.length > 0) setWaves(hydratedWaves);
-      if (hydratedArtistsEntries.length > 0) setArtistProfiles(Object.fromEntries(hydratedArtistsEntries));
+
+      const trackMap = new Map(hydratedTracks.map((h) => [h.id, h]));
+      if (trackMap.size > 0) {
+        setTracks((prev) =>
+          prev.map((t) => {
+            const h = trackMap.get(t.id);
+            if (!h) return t;
+            return {
+              ...t,
+              audioUrl: t.audioUrl || h.audioUrl,
+              coverUrl: t.coverUrl || h.coverUrl,
+              artistAvatarUrl: t.artistAvatarUrl || h.artistAvatarUrl,
+              videoUrl: t.videoUrl || h.videoUrl,
+              galleryImages:
+                t.galleryImages && t.galleryImages.length > 0 ? t.galleryImages : h.galleryImages,
+            };
+          })
+        );
+      }
+
+      const albumMap = new Map(hydratedAlbums.map((h) => [h.id, h]));
+      if (albumMap.size > 0) {
+        setAlbums((prev) =>
+          prev.map((a) => {
+            const h = albumMap.get(a.id);
+            if (!h) return a;
+            const discCoverMap = new Map((h.discs || []).map((d) => [d.discNumber, d.coverUrl]));
+            return {
+              ...a,
+              coverUrl: a.coverUrl || h.coverUrl,
+              artistAvatarUrl: a.artistAvatarUrl || h.artistAvatarUrl,
+              galleryImages:
+                a.galleryImages && a.galleryImages.length > 0 ? a.galleryImages : h.galleryImages,
+              discs: a.discs
+                ? a.discs.map((d) => ({
+                    ...d,
+                    coverUrl: d.coverUrl || discCoverMap.get(d.discNumber) || '',
+                  }))
+                : a.discs,
+            };
+          })
+        );
+      }
+
+      const playlistMap = new Map(hydratedPlaylists.map((h) => [h.id, h]));
+      if (playlistMap.size > 0) {
+        setPlaylists((prev) =>
+          prev.map((p) => {
+            const h = playlistMap.get(p.id);
+            return h ? { ...p, coverUrl: p.coverUrl || h.coverUrl } : p;
+          })
+        );
+      }
+
+      const waveMap = new Map(hydratedWaves.map((h) => [h.id, h]));
+      if (waveMap.size > 0) {
+        setWaves((prev) =>
+          prev.map((w) => {
+            const h = waveMap.get(w.id);
+            return h
+              ? { ...w, videoUrl: w.videoUrl || h.videoUrl, coverUrl: w.coverUrl || h.coverUrl }
+              : w;
+          })
+        );
+      }
+
+      const artistMap = new Map(hydratedArtists);
+      if (artistMap.size > 0) {
+        setArtistProfiles((prev) => {
+          const next = { ...prev };
+          for (const [id, prof] of Object.entries(prev)) {
+            const h = artistMap.get(id);
+            if (!h) continue;
+            next[id] = {
+              ...prof,
+              avatarUrl: prof.avatarUrl || h.avatarUrl,
+              headerUrl: prof.headerUrl || h.headerUrl,
+              galleryImages:
+                prof.galleryImages && prof.galleryImages.length > 0
+                  ? prof.galleryImages
+                  : h.galleryImages,
+            };
+          }
+          return next;
+        });
+      }
     };
 
     void hydrate();
@@ -367,54 +507,55 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
   }, []);
 
-  // Auth Listener
+  // Auth Listener & remote follows sync
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
       setUser(currentUser);
       setAuthReady(true);
+
+      if (currentUser && currentUser.uid !== 'user-google-verified') {
+        const q = query(collection(db, 'follows'), where('followerId', '==', currentUser.uid));
+        void getDocs(q)
+          .then((snap) => {
+            if (snap.empty) return;
+            setFollowedArtistIds((prev) => {
+              const next = new Set(prev);
+              snap.forEach((docSnap) => {
+                const data = docSnap.data();
+                if (typeof data.artistId === 'string' && data.artistId) {
+                  next.add(data.artistId);
+                }
+              });
+              return next;
+            });
+          })
+          .catch(() => {
+            // Local fallback when offline
+          });
+      }
     });
     return () => unsubscribe();
   }, []);
 
-  // Sync sanitized metadata (never dead blob: URLs) to localStorage
+  // Sync sanitized metadata (keeps inline image data URLs with automatic quota fallback; never dead blob: URLs)
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY_TRACKS, JSON.stringify(sanitizeForStorage(tracks)));
-    } catch {
-      // ignore quota error
-    }
+    safeSetLocalStorage(STORAGE_KEY_TRACKS, tracks);
   }, [tracks]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY_ALBUMS, JSON.stringify(sanitizeForStorage(albums)));
-    } catch {
-      // ignore
-    }
+    safeSetLocalStorage(STORAGE_KEY_ALBUMS, albums);
   }, [albums]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY_PLAYLISTS, JSON.stringify(sanitizeForStorage(playlists)));
-    } catch {
-      // ignore
-    }
+    safeSetLocalStorage(STORAGE_KEY_PLAYLISTS, playlists);
   }, [playlists]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY_WAVES, JSON.stringify(sanitizeForStorage(waves)));
-    } catch {
-      // ignore
-    }
+    safeSetLocalStorage(STORAGE_KEY_WAVES, waves);
   }, [waves]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY_ARTISTS, JSON.stringify(sanitizeForStorage(artistProfiles)));
-    } catch {
-      // ignore
-    }
+    safeSetLocalStorage(STORAGE_KEY_ARTISTS, artistProfiles);
   }, [artistProfiles]);
 
   useEffect(() => {
@@ -424,6 +565,22 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       // ignore
     }
   }, [userVotes]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY_FOLLOWS, JSON.stringify(Array.from(followedArtistIds)));
+    } catch {
+      // ignore
+    }
+  }, [followedArtistIds]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY_FOLLOWER_COUNTS, JSON.stringify(followerCounts));
+    } catch {
+      // ignore
+    }
+  }, [followerCounts]);
 
   const recordVerifiedPlay = useCallback(async (trackId: string, albumId?: string) => {
     setTracks((prev) =>
@@ -598,7 +755,11 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const persistArtistSnapshot = async (profile: ArtistProfile) => {
     setArtistProfiles((prev) => ({ ...prev, [profile.id]: profile }));
     try {
-      await setDoc(doc(db, 'artists', profile.id), sanitizeForStorage(profile));
+      const withoutFollowerCount: Partial<ArtistProfile> = { ...profile };
+      delete withoutFollowerCount.followerCount;
+      await setDoc(doc(db, 'artists', profile.id), sanitizeForFirestore(withoutFollowerCount), {
+        merge: true,
+      });
     } catch {
       // Local fallback
     }
@@ -606,32 +767,38 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const saveArtistProfile = async (data: SaveArtistProfileInput): Promise<ArtistProfile> => {
     let avatarMediaId = data.avatarMediaId || '';
-    let avatarUrl = data.avatarUrl || '';
+    let avatarUrl = isBlobUrl(data.avatarUrl) ? '' : data.avatarUrl || '';
     if (data.avatarFile) {
       avatarMediaId = createMediaId('avatar');
-      avatarUrl = await saveMediaBlob(avatarMediaId, data.avatarFile);
+      avatarUrl = await saveImageMedia(avatarMediaId, data.avatarFile, 512);
     }
 
     let headerMediaId = data.headerMediaId || '';
-    let headerUrl = data.headerUrl || '';
+    let headerUrl = isBlobUrl(data.headerUrl) ? '' : data.headerUrl || '';
     if (data.headerFile) {
       headerMediaId = createMediaId('header');
-      headerUrl = await saveMediaBlob(headerMediaId, data.headerFile);
+      headerUrl = await saveImageMedia(headerMediaId, data.headerFile, 1280);
     }
 
     const kept = data.keptGalleryItems || [];
-    const galleryImages: string[] = kept.map((item) => item.url).filter(Boolean);
-    const galleryMediaIds: string[] = kept.map((item) => item.mediaId || '').filter(Boolean);
+    const galleryImages: string[] = [];
+    const galleryMediaIds: string[] = [];
+    for (const item of kept) {
+      if (!item.url || isBlobUrl(item.url)) continue;
+      galleryImages.push(item.url);
+      if (item.mediaId) galleryMediaIds.push(item.mediaId);
+    }
 
     if (data.addedGalleryFiles && data.addedGalleryFiles.length > 0) {
       for (const file of data.addedGalleryFiles) {
         const mId = createMediaId('artist-img');
-        const url = await saveMediaBlob(mId, file);
+        const url = await saveImageMedia(mId, file, 1200);
         galleryMediaIds.push(mId);
         galleryImages.push(url);
       }
     }
 
+    const existing = artistProfiles[data.id];
     const profile: ArtistProfile = {
       id: data.id,
       name: data.name.trim(),
@@ -644,6 +811,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       genre: data.genre?.trim() || undefined,
       galleryImages,
       galleryMediaIds,
+      followerCount: existing?.followerCount,
       updatedAt: new Date().toISOString(),
     };
 
@@ -690,20 +858,20 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const releaseStatus = isScheduled ? 'scheduled' : 'published';
     const creatorId = user ? user.uid : 'creator-current';
 
-    // Save main cover art
+    // Save main cover art (resized persistent data URL)
     let coverMediaId = '';
     let coverUrl = isBlobUrl(data.coverUrl) ? '' : data.coverUrl || '';
     if (data.coverFile) {
       coverMediaId = createMediaId('cover');
-      coverUrl = await saveMediaBlob(coverMediaId, data.coverFile);
+      coverUrl = await saveImageMedia(coverMediaId, data.coverFile, 900);
     }
 
-    // Save artist avatar
+    // Save artist avatar (resized persistent data URL)
     let artistAvatarMediaId = data.artistAvatarMediaId || '';
-    let artistAvatarUrl = data.artistAvatarUrl || '';
+    let artistAvatarUrl = isBlobUrl(data.artistAvatarUrl) ? '' : data.artistAvatarUrl || '';
     if (data.artistAvatarFile) {
       artistAvatarMediaId = createMediaId('avatar');
-      artistAvatarUrl = await saveMediaBlob(artistAvatarMediaId, data.artistAvatarFile);
+      artistAvatarUrl = await saveImageMedia(artistAvatarMediaId, data.artistAvatarFile, 512);
     }
 
     // Save release gallery images
@@ -712,7 +880,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (data.galleryFiles && data.galleryFiles.length > 0) {
       for (const file of data.galleryFiles) {
         const mId = createMediaId('gallery');
-        const url = await saveMediaBlob(mId, file);
+        const url = await saveImageMedia(mId, file, 1200);
         galleryMediaIds.push(mId);
         galleryImages.push(url);
       }
@@ -740,6 +908,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       genre: data.genre || existingProfile?.genre,
       galleryImages: existingProfile?.galleryImages || [],
       galleryMediaIds: existingProfile?.galleryMediaIds || [],
+      followerCount: existingProfile?.followerCount,
       updatedAt: createdAt,
     };
     await persistArtistSnapshot(updatedProfile);
@@ -822,7 +991,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
 
       try {
-        await setDoc(doc(db, 'tracks', newTrack.id), sanitizeForStorage(newTrack));
+        await setDoc(doc(db, 'tracks', newTrack.id), sanitizeForFirestore(newTrack));
       } catch {
         // Cached locally
       }
@@ -846,7 +1015,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       let discCoverUrl = '';
       if (discInput.coverFile) {
         discCoverMediaId = createMediaId(`disc${discNumber}-cover`);
-        discCoverUrl = await saveMediaBlob(discCoverMediaId, discInput.coverFile);
+        discCoverUrl = await saveImageMedia(discCoverMediaId, discInput.coverFile, 900);
       }
 
       const discTrackIds: string[] = [];
@@ -980,9 +1149,9 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
 
     try {
-      await setDoc(doc(db, 'albums', albumId), sanitizeForStorage(newAlbum));
+      await setDoc(doc(db, 'albums', albumId), sanitizeForFirestore(newAlbum));
       for (const ct of newChildTracks) {
-        await setDoc(doc(db, 'tracks', ct.id), sanitizeForStorage(ct));
+        await setDoc(doc(db, 'tracks', ct.id), sanitizeForFirestore(ct));
       }
     } catch {
       // Fallback local
@@ -1002,7 +1171,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     let coverMediaId = existing.coverMediaId;
     if (data.newCoverFile) {
       coverMediaId = createMediaId('cover');
-      coverUrl = await saveMediaBlob(coverMediaId, data.newCoverFile);
+      coverUrl = await saveImageMedia(coverMediaId, data.newCoverFile, 900);
     }
 
     const galleryImages = [...(existing.galleryImages || [])];
@@ -1010,7 +1179,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (data.addedGalleryFiles && data.addedGalleryFiles.length > 0) {
       for (const file of data.addedGalleryFiles) {
         const mId = createMediaId('gallery');
-        const url = await saveMediaBlob(mId, file);
+        const url = await saveImageMedia(mId, file, 1200);
         galleryMediaIds.push(mId);
         galleryImages.push(url);
       }
@@ -1049,7 +1218,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       let discCoverUrl = '';
       if (discInput.coverFile) {
         discCoverMediaId = createMediaId(`disc${discNumber}-cover`);
-        discCoverUrl = await saveMediaBlob(discCoverMediaId, discInput.coverFile);
+        discCoverUrl = await saveImageMedia(discCoverMediaId, discInput.coverFile, 900);
       }
 
       const discTrackIds: string[] = [];
@@ -1147,9 +1316,9 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     ]);
 
     try {
-      await setDoc(doc(db, 'albums', albumId), sanitizeForStorage(updatedAlbum));
+      await setDoc(doc(db, 'albums', albumId), sanitizeForFirestore(updatedAlbum));
       for (const ct of newChildTracks) {
-        await setDoc(doc(db, 'tracks', ct.id), sanitizeForStorage(ct));
+        await setDoc(doc(db, 'tracks', ct.id), sanitizeForFirestore(ct));
       }
     } catch {
       // Local fallback
@@ -1193,7 +1362,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     let coverUrl = '';
     if (coverFile) {
       coverMediaId = createMediaId('playlist-cover');
-      coverUrl = await saveMediaBlob(coverMediaId, coverFile);
+      coverUrl = await saveImageMedia(coverMediaId, coverFile, 720);
     } else if (activeTrack?.coverUrl) {
       coverUrl = activeTrack.coverUrl;
       coverMediaId = activeTrack.coverMediaId || '';
@@ -1214,7 +1383,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     setPlaylists((prev) => [newPlaylist, ...prev]);
     try {
-      await setDoc(doc(db, 'playlists', id), sanitizeForStorage(newPlaylist));
+      await setDoc(doc(db, 'playlists', id), sanitizeForFirestore(newPlaylist));
     } catch {
       // Local fallback
     }
@@ -1303,6 +1472,357 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setUser(null);
   };
 
+  const canManageContent = useCallback(
+    (creatorId: string): boolean => {
+      if (!user || !creatorId) return false;
+      return user.uid === creatorId || creatorId === 'creator-current';
+    },
+    [user]
+  );
+
+  const isFollowingArtist = useCallback(
+    (artistId: string): boolean => followedArtistIds.has(artistId),
+    [followedArtistIds]
+  );
+
+  const getFollowerCount = useCallback(
+    (artistId: string): number => {
+      const base = followerCounts[artistId] ?? artistProfiles[artistId]?.followerCount ?? 0;
+      return followedArtistIds.has(artistId) ? Math.max(1, base) : Math.max(0, base);
+    },
+    [followerCounts, artistProfiles, followedArtistIds]
+  );
+
+  const toggleFollowArtist = useCallback(
+    async (artistId: string): Promise<void> => {
+      if (!user || !artistId || user.uid === artistId) return;
+      const currentlyFollowing = followedArtistIds.has(artistId);
+      const delta = currentlyFollowing ? -1 : 1;
+
+      setFollowedArtistIds((prev) => {
+        const next = new Set(prev);
+        if (currentlyFollowing) next.delete(artistId);
+        else next.add(artistId);
+        return next;
+      });
+
+      const currentCount = followerCounts[artistId] ?? artistProfiles[artistId]?.followerCount ?? 0;
+      const nextCount = Math.max(0, currentCount + delta);
+
+      setFollowerCounts((prev) => ({ ...prev, [artistId]: nextCount }));
+      setArtistProfiles((prev) => {
+        const prof = prev[artistId];
+        if (!prof) return prev;
+        return { ...prev, [artistId]: { ...prof, followerCount: nextCount } };
+      });
+
+      const followDocId = `${user.uid}_${artistId}`;
+      try {
+        if (currentlyFollowing) {
+          await deleteDoc(doc(db, 'follows', followDocId));
+        } else {
+          await setDoc(doc(db, 'follows', followDocId), {
+            followerId: user.uid,
+            artistId,
+            createdAt: new Date().toISOString(),
+          });
+        }
+        await updateDoc(doc(db, 'artists', artistId), { followerCount: increment(delta) });
+      } catch {
+        // Local fallback when offline or artist doc is not yet in Firestore
+      }
+    },
+    [user, followedArtistIds, followerCounts, artistProfiles]
+  );
+
+  const cleanupUnreferencedMedia = (
+    candidateIds: (string | undefined)[],
+    nextTracks: Track[],
+    nextAlbums: Album[],
+    nextPlaylists: Playlist[],
+    nextWaves: WaveVideo[],
+    nextProfiles: Record<string, ArtistProfile>
+  ) => {
+    const candidates = Array.from(new Set(candidateIds.filter((id): id is string => Boolean(id))));
+    if (candidates.length === 0) return;
+
+    const used = new Set<string>();
+    const add = (id?: string) => {
+      if (id) used.add(id);
+    };
+    for (const t of nextTracks) {
+      add(t.audioMediaId);
+      add(t.coverMediaId);
+      add(t.artistAvatarMediaId);
+      add(t.videoMediaId);
+      (t.galleryMediaIds || []).forEach(add);
+    }
+    for (const a of nextAlbums) {
+      add(a.coverMediaId);
+      add(a.artistAvatarMediaId);
+      (a.galleryMediaIds || []).forEach(add);
+      (a.discs || []).forEach((d) => add(d.coverMediaId));
+    }
+    for (const p of nextPlaylists) add(p.coverMediaId);
+    for (const w of nextWaves) {
+      add(w.videoMediaId);
+      add(w.coverMediaId);
+    }
+    for (const prof of Object.values(nextProfiles)) {
+      add(prof.avatarMediaId);
+      add(prof.headerMediaId);
+      (prof.galleryMediaIds || []).forEach(add);
+    }
+
+    for (const id of candidates) {
+      if (!used.has(id)) {
+        void deleteMediaBlob(id);
+      }
+    }
+  };
+
+  const updateTrackCover = async (trackId: string, file: File): Promise<void> => {
+    const target = tracks.find((t) => t.id === trackId);
+    if (!target || !canManageContent(target.creatorId)) return;
+
+    const newMediaId = createMediaId('cover');
+    const newCoverUrl = await saveImageMedia(newMediaId, file, 900);
+    const oldMediaId = target.coverMediaId;
+
+    const updatedTrack: Track = { ...target, coverUrl: newCoverUrl, coverMediaId: newMediaId };
+    const nextTracks = tracks.map((t) => (t.id === trackId ? updatedTrack : t));
+    const nextWaves = waves.map((w) =>
+      w.trackId === trackId && (!w.coverUrl || w.coverMediaId === oldMediaId)
+        ? { ...w, coverUrl: newCoverUrl, coverMediaId: newMediaId }
+        : w
+    );
+
+    setTracks(nextTracks);
+    setWaves(nextWaves);
+    cleanupUnreferencedMedia([oldMediaId], nextTracks, albums, playlists, nextWaves, artistProfiles);
+
+    try {
+      await setDoc(doc(db, 'tracks', trackId), sanitizeForFirestore(updatedTrack));
+    } catch {
+      // Local fallback
+    }
+  };
+
+  const updateAlbumCover = async (albumId: string, file: File): Promise<void> => {
+    const target = albums.find((a) => a.id === albumId);
+    if (!target || !canManageContent(target.creatorId)) return;
+
+    const newMediaId = createMediaId('cover');
+    const newCoverUrl = await saveImageMedia(newMediaId, file, 900);
+    const oldMediaId = target.coverMediaId;
+
+    const updatedAlbum: Album = { ...target, coverUrl: newCoverUrl, coverMediaId: newMediaId };
+    const nextAlbums = albums.map((a) => (a.id === albumId ? updatedAlbum : a));
+    const updatedChildTracks: Track[] = [];
+    const nextTracks = tracks.map((t) => {
+      if (
+        (t.albumId === albumId || target.trackIds.includes(t.id)) &&
+        (!t.coverUrl || t.coverMediaId === oldMediaId)
+      ) {
+        const updated: Track = { ...t, coverUrl: newCoverUrl, coverMediaId: newMediaId };
+        updatedChildTracks.push(updated);
+        return updated;
+      }
+      return t;
+    });
+
+    const childIdSet = new Set(updatedChildTracks.map((t) => t.id));
+    const nextWaves = waves.map((w) =>
+      childIdSet.has(w.trackId) && (!w.coverUrl || w.coverMediaId === oldMediaId)
+        ? { ...w, coverUrl: newCoverUrl, coverMediaId: newMediaId }
+        : w
+    );
+
+    setAlbums(nextAlbums);
+    setTracks(nextTracks);
+    setWaves(nextWaves);
+    cleanupUnreferencedMedia([oldMediaId], nextTracks, nextAlbums, playlists, nextWaves, artistProfiles);
+
+    try {
+      await setDoc(doc(db, 'albums', albumId), sanitizeForFirestore(updatedAlbum));
+      for (const ct of updatedChildTracks) {
+        await setDoc(doc(db, 'tracks', ct.id), sanitizeForFirestore(ct));
+      }
+    } catch {
+      // Local fallback
+    }
+  };
+
+  const deleteTrack = async (trackId: string): Promise<void> => {
+    const target = tracks.find((t) => t.id === trackId);
+    if (!target || !canManageContent(target.creatorId)) return;
+
+    const nextTracks = tracks.filter((t) => t.id !== trackId);
+    const removedWaves = waves.filter((w) => w.trackId === trackId);
+    const nextWaves = waves.filter((w) => w.trackId !== trackId);
+    const nextPlaylists = playlists.map((p) =>
+      p.trackIds.includes(trackId)
+        ? { ...p, trackIds: p.trackIds.filter((id) => id !== trackId) }
+        : p
+    );
+
+    let updatedParentAlbum: Album | null = null;
+    let deletedParentAlbum: Album | null = null;
+    const nextAlbums = albums
+      .map((a) => {
+        const belongs = a.id === target.albumId || a.trackIds.includes(trackId);
+        if (!belongs) return a;
+        const remainingIds = a.trackIds.filter((id) => id !== trackId);
+        const remainingDiscs = a.discs
+          ? a.discs
+              .map((d) => ({ ...d, trackIds: d.trackIds.filter((id) => id !== trackId) }))
+              .filter((d) => d.trackIds.length > 0)
+          : undefined;
+        const remainingChildren = nextTracks.filter(
+          (t) => remainingIds.includes(t.id) || t.albumId === a.id
+        );
+        if (remainingChildren.length === 0) {
+          deletedParentAlbum = a;
+          return null;
+        }
+        updatedParentAlbum = {
+          ...a,
+          trackIds: remainingChildren.map((t) => t.id),
+          tracksCount: remainingChildren.length,
+          discs: remainingDiscs,
+          isExplicit: remainingChildren.some((t) => t.isExplicit),
+          totalPlays: remainingChildren.reduce((sum, t) => sum + t.playCount, 0),
+          totalVotes: remainingChildren.reduce((sum, t) => sum + t.voteCount, 0),
+        };
+        return updatedParentAlbum;
+      })
+      .filter((a): a is Album => a !== null);
+
+    if (activeTrackId === trackId) {
+      audioEngine.pause();
+      setIsPlaying(false);
+      setCurrentTime(0);
+      setDuration(0);
+      setActiveTrackId(nextTracks.length > 0 ? nextTracks[0].id : null);
+    }
+
+    setTracks(nextTracks);
+    setQueue((prev) => prev.filter((t) => t.id !== trackId));
+    setPlaylists(nextPlaylists);
+    setWaves(nextWaves);
+    setAlbums(nextAlbums);
+    setUserVotes((prev) => {
+      if (!prev.has(trackId)) return prev;
+      const next = new Set(prev);
+      next.delete(trackId);
+      return next;
+    });
+
+    const candidateMedia: (string | undefined)[] = [
+      target.audioMediaId,
+      target.coverMediaId,
+      target.videoMediaId,
+      ...(target.galleryMediaIds || []),
+      ...removedWaves.flatMap((w) => [w.videoMediaId, w.coverMediaId]),
+    ];
+    if (deletedParentAlbum) {
+      const da = deletedParentAlbum as Album;
+      candidateMedia.push(
+        da.coverMediaId,
+        ...(da.galleryMediaIds || []),
+        ...(da.discs || []).map((d) => d.coverMediaId)
+      );
+    }
+    cleanupUnreferencedMedia(
+      candidateMedia,
+      nextTracks,
+      nextAlbums,
+      nextPlaylists,
+      nextWaves,
+      artistProfiles
+    );
+
+    try {
+      await deleteDoc(doc(db, 'tracks', trackId));
+      if (deletedParentAlbum) {
+        await deleteDoc(doc(db, 'albums', (deletedParentAlbum as Album).id));
+      } else if (updatedParentAlbum) {
+        const ua = updatedParentAlbum as Album;
+        await setDoc(doc(db, 'albums', ua.id), sanitizeForFirestore(ua));
+      }
+    } catch {
+      // Local fallback
+    }
+  };
+
+  const deleteAlbum = async (albumId: string): Promise<void> => {
+    const target = albums.find((a) => a.id === albumId);
+    if (!target || !canManageContent(target.creatorId)) return;
+
+    const childTracks = tracks.filter(
+      (t) => t.albumId === albumId || target.trackIds.includes(t.id)
+    );
+    const childIdSet = new Set(childTracks.map((t) => t.id));
+
+    const nextAlbums = albums.filter((a) => a.id !== albumId);
+    const nextTracks = tracks.filter((t) => !childIdSet.has(t.id));
+    const removedWaves = waves.filter((w) => childIdSet.has(w.trackId));
+    const nextWaves = waves.filter((w) => !childIdSet.has(w.trackId));
+    const nextPlaylists = playlists.map((p) => ({
+      ...p,
+      trackIds: p.trackIds.filter((id) => !childIdSet.has(id)),
+    }));
+
+    if (activeTrackId && childIdSet.has(activeTrackId)) {
+      audioEngine.pause();
+      setIsPlaying(false);
+      setCurrentTime(0);
+      setDuration(0);
+      setActiveTrackId(nextTracks.length > 0 ? nextTracks[0].id : null);
+    }
+
+    setAlbums(nextAlbums);
+    setTracks(nextTracks);
+    setQueue((prev) => prev.filter((t) => !childIdSet.has(t.id)));
+    setPlaylists(nextPlaylists);
+    setWaves(nextWaves);
+    setUserVotes((prev) => {
+      const next = new Set(prev);
+      childIdSet.forEach((id) => next.delete(id));
+      return next;
+    });
+
+    const candidateMedia: (string | undefined)[] = [
+      target.coverMediaId,
+      ...(target.galleryMediaIds || []),
+      ...(target.discs || []).map((d) => d.coverMediaId),
+      ...childTracks.flatMap((t) => [
+        t.audioMediaId,
+        t.coverMediaId,
+        t.videoMediaId,
+        ...(t.galleryMediaIds || []),
+      ]),
+      ...removedWaves.flatMap((w) => [w.videoMediaId, w.coverMediaId]),
+    ];
+    cleanupUnreferencedMedia(
+      candidateMedia,
+      nextTracks,
+      nextAlbums,
+      nextPlaylists,
+      nextWaves,
+      artistProfiles
+    );
+
+    try {
+      await deleteDoc(doc(db, 'albums', albumId));
+      for (const ct of childTracks) {
+        await deleteDoc(doc(db, 'tracks', ct.id));
+      }
+    } catch {
+      // Local fallback
+    }
+  };
+
   return (
     <MusicContext.Provider
       value={{
@@ -1316,6 +1836,8 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         waves,
         artistProfiles,
         userVotes,
+        followedArtistIds,
+        followerCounts,
         activeTrack,
         isPlaying,
         currentTime,
@@ -1334,8 +1856,16 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         playPrevious,
         queue,
         toggleVote,
+        isFollowingArtist,
+        getFollowerCount,
+        toggleFollowArtist,
+        canManageContent,
         publishTrackOrAlbum,
         addDiscToAlbum,
+        updateTrackCover,
+        updateAlbumCover,
+        deleteTrack,
+        deleteAlbum,
         saveArtistProfile,
         addWaveVideo,
         incrementWaveView,

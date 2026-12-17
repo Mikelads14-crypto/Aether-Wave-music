@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 
 export const CreatorAnalytics: React.FC = () => {
-  const { tracks, albums, waves, user, artistProfiles } = useMusic();
+  const { tracks, albums, waves, user, artistProfiles, getFollowerCount, followedArtistIds } = useMusic();
 
   const totalPlays = tracks.reduce((acc, t) => acc + t.playCount, 0);
   const totalVotes = tracks.reduce((acc, t) => acc + t.voteCount, 0);
@@ -20,6 +20,7 @@ export const CreatorAnalytics: React.FC = () => {
   const deluxeCount = albums.filter((a) => a.isDeluxe).length;
   const totalDiscs = albums.reduce((acc, a) => acc + Math.max(1, a.discs?.length || 1), 0);
   const totalReleases = tracks.filter((t) => !t.albumId).length + albums.length;
+  const myFollowers = user ? getFollowerCount(user.uid) : 0;
 
   const singlePlays = tracks
     .filter((t) => t.releaseType === 'single')
@@ -54,7 +55,20 @@ export const CreatorAnalytics: React.FC = () => {
       </div>
 
       {/* KPI Metric Cards — real counts only */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 font-mono">
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-4 font-mono">
+        <div className="p-5 rounded-2xl border border-neutral-800 bg-neutral-900/60 space-y-2">
+          <div className="flex items-center justify-between text-xs text-neutral-400">
+            <span>Followers</span>
+            <Users className="w-4 h-4 text-violet-400" />
+          </div>
+          <div className="text-2xl sm:text-3xl font-black text-violet-300 tabular-nums">
+            {myFollowers.toLocaleString()}
+          </div>
+          <span className="text-[11px] text-neutral-500">
+            Following {followedArtistIds.size}
+          </span>
+        </div>
+
         <div className="p-5 rounded-2xl border border-neutral-800 bg-neutral-900/60 space-y-2">
           <div className="flex items-center justify-between text-xs text-neutral-400">
             <span>Verified Streams</span>

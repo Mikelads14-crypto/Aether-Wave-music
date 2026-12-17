@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Artist, Album } from '../types/music';
 import { useMusic } from '../context/MusicContext';
 import { GENRE_GROUPS, ALL_GENRES } from '../lib/genres';
+import { fileToImageDataUrl } from '../lib/mediaStore';
 import { Artwork, ArtistAvatar, LightboxModal } from './MediaFallback';
 import {
   X,
@@ -14,6 +15,9 @@ import {
   Plus,
   Layers,
   Image as ImageIcon,
+  Trash2,
+  UserPlus,
+  UserCheck,
 } from 'lucide-react';
 
 interface ArtistProfileModalProps {
@@ -28,7 +32,6 @@ export const ArtistProfileModal: React.FC<ArtistProfileModalProps> = ({
   onAddDiscToAlbum,
 }) => {
   const {
-    user,
     tracks,
     albums,
     artistProfiles,
@@ -40,6 +43,11 @@ export const ArtistProfileModal: React.FC<ArtistProfileModalProps> = ({
     userVotes,
     toggleVote,
     saveArtistProfile,
+    canManageContent,
+    isFollowingArtist,
+    toggleFollowArtist,
+    deleteTrack,
+    deleteAlbum,
   } = useMusic();
 
   const [isEditing, setIsEditing] = useState(false);
@@ -57,15 +65,27 @@ export const ArtistProfileModal: React.FC<ArtistProfileModalProps> = ({
   const [addedGallery, setAddedGallery] = useState<{ file: File; previewUrl: string }[]>([]);
   const [isSaving, setIsSaving] = useState(false);
   const [lightboxSrc, setLightboxSrc] = useState<string | null>(null);
+  const [bannerError, setBannerError] = useState(false);
+  const [confirmDeleteTrackId, setConfirmDeleteTrackId] = useState<string | null>(null);
+  const [confirmDeleteAlbumId, setConfirmDeleteAlbumId] = useState<string | null>(null);
+
+  const bannerSrc = isEditing ? headerPreview : artist?.headerUrl || '';
 
   useEffect(() => {
     setIsEditing(false);
     setLightboxSrc(null);
+    setConfirmDeleteTrackId(null);
+    setConfirmDeleteAlbumId(null);
   }, [artist?.id]);
+
+  useEffect(() => {
+    setBannerError(false);
+  }, [bannerSrc]);
 
   if (!artist) return null;
 
-  const isOwnProfile = Boolean(user && user.uid === artist.id);
+  const isOwnProfile = canManageContent(artist.id);
+  const isFollowing = isFollowingArtist(artist.id);
   const savedProfile = artistProfiles[artist.id];
 
   const artistTracks = tracks.filter(
@@ -139,12 +159,13 @@ export const ArtistProfileModal: React.FC<ArtistProfileModalProps> = ({
             artist.headerUrl && !isEditing ? 'cursor-zoom-in' : ''
           }`}
         >
-          {(isEditing ? headerPreview : artist.headerUrl) && (
+          {bannerSrc && !bannerError && (
             <img
-              src={isEditing ? headerPreview : artist.headerUrl}
+              src={bannerSrc}
               alt={artist.name}
-              referrerPolicy="no-referrer"
+              referrerPolicy={bannerSrc.startsWith('http') ? 'no-referrer' : undefined}
               onContextMenu={(e) => e.preventDefault()}
+              onError={() => setBannerError(true)}
               className="w-full h-full object-cover opacity-70"
             />
           )}
@@ -173,12 +194,14 @@ export const ArtistProfileModal: React.FC<ArtistProfileModalProps> = ({
                       className="hidden"
                       onChange={(e) => {
                         const f = e.target.files?.[0];
+                        e.currentTarget.value = '';
                         if (f) {
                           setAvatarFile(f);
-                          setAvatarPreview(URL.createObjectURL(f));
                           setAvatarMediaId(undefined);
+                          void fileToImageDataUrl(f, 512)
+                            .then((url) => setAvatarPreview(url))
+                            .catch(() => {});
                         }
-                        e.currentTarget.value = '';
                       }}
                     />
                   </label>
@@ -191,12 +214,14 @@ export const ArtistProfileModal: React.FC<ArtistProfileModalProps> = ({
                       className="hidden"
                       onChange={(e) => {
                         const f = e.target.files?.[0];
+                        e.currentTarget.value = '';
                         if (f) {
                           setHeaderFile(f);
-                          setHeaderPreview(URL.createObjectURL(f));
                           setHeaderMediaId(undefined);
+                          void fileToImageDataUrl(f, 1280)
+                            .then((url) => setHeaderPreview(url))
+                            .catch(() => {});
                         }
-                        e.currentTarget.value = '';
                       }}
                     />
                   </label>
@@ -272,16 +297,21 @@ export const ArtistProfileModal: React.FC<ArtistProfileModalProps> = ({
                       accept="image/*"
                       className="hidden"
                       onChange={(e) => {
-                        const files = Array.from(e.target.files || []).filter((f) =>
-                          f.type.startsWith('image/')
-                        );
-                        setAddedGallery((prev) =>
-                          [
-                            ...prev,
-                            ...files.map((file) => ({ file, previewUrl: URL.createObjectURL(file) })),
-                          ].slice(0, 12)
+                        const files = Array.from(e.target.files || []).filter(
+                          (f) =>
+                            f.type.startsWith('image/') ||
+                            /\.(jpe?g|png|webp|avif|gif)$/i.test(f.name)
                         );
                         e.currentTarget.value = '';
+                        if (files.length === 0) return;
+                        void Promise.all(
+                          files.slice(0, 12).map(async (file) => ({
+                            file,
+                            previewUrl: await fileToImageDataUrl(file, 900),
+                          }))
+                        )
+                          .then((items) => setAddedGallery((prev) => [...prev, ...items].slice(0, 12)))
+                          .catch(() => {});
                       }}
                     />
                   </label>
@@ -368,12 +398,15 @@ export const ArtistProfileModal: React.FC<ArtistProfileModalProps> = ({
                     <p className="text-xs font-mono text-cyan-400 truncate">
                       {artist.handle}
                       {artist.genre ? ` · ${artist.genre}` : ''}
+                      {isOwnProfile && typeof artist.followingCount === 'number'
+                        ? ` · Following ${artist.followingCount}`
+                        : ''}
                     </p>
                   </div>
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">
-                  {isOwnProfile && (
+                  {isOwnProfile ? (
                     <button
                       type="button"
                       onClick={startEditing}
@@ -381,6 +414,28 @@ export const ArtistProfileModal: React.FC<ArtistProfileModalProps> = ({
                     >
                       <Pencil className="w-3.5 h-3.5 text-cyan-400" />
                       <span>Edit Profile</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void toggleFollowArtist(artist.id)}
+                      className={`flex items-center gap-1.5 px-4 py-2.5 rounded-xl border text-xs font-bold transition-colors ${
+                        isFollowing
+                          ? 'bg-neutral-800 border-neutral-700 text-cyan-300 hover:border-neutral-600'
+                          : 'bg-violet-600 hover:bg-violet-500 border-violet-500 text-white'
+                      }`}
+                    >
+                      {isFollowing ? (
+                        <>
+                          <UserCheck className="w-3.5 h-3.5" />
+                          <span>Following</span>
+                        </>
+                      ) : (
+                        <>
+                          <UserPlus className="w-3.5 h-3.5" />
+                          <span>Follow</span>
+                        </>
+                      )}
                     </button>
                   )}
                   <button
@@ -396,7 +451,13 @@ export const ArtistProfileModal: React.FC<ArtistProfileModalProps> = ({
               </div>
 
               {/* Real KPI Statistics Bar */}
-              <div className="grid grid-cols-3 gap-3 p-3.5 rounded-xl bg-neutral-950/70 border border-neutral-800 text-center font-mono">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-3.5 rounded-xl bg-neutral-950/70 border border-neutral-800 text-center font-mono">
+                <div>
+                  <span className="text-[11px] text-neutral-500 block uppercase">Followers</span>
+                  <span className="text-sm sm:text-base font-bold text-emerald-400 tabular-nums">
+                    {artist.followersCount.toLocaleString()}
+                  </span>
+                </div>
                 <div>
                   <span className="text-[11px] text-neutral-500 block uppercase">Releases</span>
                   <span className="text-sm sm:text-base font-bold text-white tabular-nums">
@@ -510,23 +571,57 @@ export const ArtistProfileModal: React.FC<ArtistProfileModalProps> = ({
                             </div>
                           </div>
                           <div className="flex items-center gap-1.5 shrink-0">
-                            {isOwnProfile && onAddDiscToAlbum && (
-                              <button
-                                type="button"
-                                onClick={() => onAddDiscToAlbum(alb)}
-                                className="px-2 py-1 rounded bg-neutral-800 hover:bg-neutral-700 text-[10px] font-mono text-violet-300"
-                                title="Add disc or deluxe tracks"
-                              >
-                                + Disc
-                              </button>
+                            {confirmDeleteAlbumId === alb.id ? (
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteAlbumId(null)}
+                                  className="px-2 py-1 rounded bg-neutral-800 text-[10px] text-neutral-200 hover:bg-neutral-700"
+                                >
+                                  No
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setConfirmDeleteAlbumId(null);
+                                    void deleteAlbum(alb.id);
+                                  }}
+                                  className="px-2 py-1 rounded bg-red-600 text-[10px] font-bold text-white hover:bg-red-500"
+                                >
+                                  Delete
+                                </button>
+                              </div>
+                            ) : (
+                              <>
+                                {isOwnProfile && onAddDiscToAlbum && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onAddDiscToAlbum(alb)}
+                                    className="px-2 py-1 rounded bg-neutral-800 hover:bg-neutral-700 text-[10px] font-mono text-violet-300"
+                                    title="Add disc or deluxe tracks"
+                                  >
+                                    + Disc
+                                  </button>
+                                )}
+                                {isOwnProfile && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteAlbumId(alb.id)}
+                                    className="p-1.5 rounded bg-neutral-900 hover:bg-red-950/70 text-neutral-500 hover:text-red-400"
+                                    title={`Delete ${alb.releaseType}`}
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => albTracks.length > 0 && playTrackList(albTracks, 0)}
+                                  className="p-1.5 rounded-md bg-cyan-500 text-neutral-950 hover:bg-cyan-400"
+                                >
+                                  <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
+                                </button>
+                              </>
                             )}
-                            <button
-                              type="button"
-                              onClick={() => albTracks.length > 0 && playTrackList(albTracks, 0)}
-                              className="p-1.5 rounded-md bg-cyan-500 text-neutral-950 hover:bg-cyan-400"
-                            >
-                              <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
-                            </button>
                           </div>
                         </div>
                       );
@@ -586,31 +681,66 @@ export const ArtistProfileModal: React.FC<ArtistProfileModalProps> = ({
                             </div>
                           </div>
 
-                          <div className="flex items-center gap-2.5 font-mono tabular-nums text-neutral-400 shrink-0">
-                            <span>{track.playCount.toLocaleString()} plays</span>
-                            <button
-                              type="button"
-                              onClick={() => toggleVote(track.id)}
-                              className={`p-1 rounded ${
-                                isVoted ? 'text-red-400' : 'text-neutral-500 hover:text-white'
-                              }`}
-                            >
-                              <Heart className={`w-3.5 h-3.5 ${isVoted ? 'fill-current' : ''}`} />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (isCurrent) togglePlay();
-                                else playTrack(track);
-                              }}
-                              className="p-1.5 rounded-md bg-cyan-500 text-neutral-950 hover:bg-cyan-400 transition-colors"
-                            >
-                              {isCurrent ? (
-                                <Pause className="w-3.5 h-3.5 fill-current" />
-                              ) : (
-                                <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
-                              )}
-                            </button>
+                          <div className="flex items-center gap-2 font-mono tabular-nums text-neutral-400 shrink-0">
+                            {confirmDeleteTrackId === track.id ? (
+                              <div className="flex items-center gap-1 font-sans">
+                                <span className="text-[11px] text-red-300">Delete?</span>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteTrackId(null)}
+                                  className="px-1.5 py-0.5 rounded bg-neutral-800 text-[10px] text-neutral-200 hover:bg-neutral-700"
+                                >
+                                  No
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setConfirmDeleteTrackId(null);
+                                    void deleteTrack(track.id);
+                                  }}
+                                  className="px-1.5 py-0.5 rounded bg-red-600 text-[10px] font-bold text-white hover:bg-red-500"
+                                >
+                                  Yes
+                                </button>
+                              </div>
+                            ) : (
+                              <>
+                                <span className="hidden sm:inline">{track.playCount.toLocaleString()} plays</span>
+                                <button
+                                  type="button"
+                                  onClick={() => toggleVote(track.id)}
+                                  className={`p-1 rounded ${
+                                    isVoted ? 'text-red-400' : 'text-neutral-500 hover:text-white'
+                                  }`}
+                                >
+                                  <Heart className={`w-3.5 h-3.5 ${isVoted ? 'fill-current' : ''}`} />
+                                </button>
+                                {isOwnProfile && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteTrackId(track.id)}
+                                    title="Delete track"
+                                    className="p-1 rounded text-neutral-500 hover:text-red-400"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (isCurrent) togglePlay();
+                                    else playTrack(track);
+                                  }}
+                                  className="p-1.5 rounded-md bg-cyan-500 text-neutral-950 hover:bg-cyan-400 transition-colors"
+                                >
+                                  {isCurrent ? (
+                                    <Pause className="w-3.5 h-3.5 fill-current" />
+                                  ) : (
+                                    <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
+                                  )}
+                                </button>
+                              </>
+                            )}
                           </div>
                         </div>
                       );

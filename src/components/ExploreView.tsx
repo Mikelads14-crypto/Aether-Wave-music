@@ -19,6 +19,10 @@ import {
   Images,
   Users,
   Sparkles,
+  Trash2,
+  Camera,
+  UserPlus,
+  UserCheck,
 } from 'lucide-react';
 
 interface ExploreViewProps {
@@ -30,7 +34,7 @@ interface ExploreViewProps {
   onAddDiscToAlbum: (album: Album) => void;
 }
 
-type FilterType = 'all' | 'single' | 'ep' | 'album' | 'deluxe' | 'scheduled';
+type FilterType = 'all' | 'following' | 'single' | 'ep' | 'album' | 'deluxe' | 'scheduled';
 
 function formatDuration(secs: number): string {
   const safe = Math.max(0, Math.round(secs || 0));
@@ -79,6 +83,14 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
     userVotes,
     toggleVote,
     isExplicitFilterClean,
+    followedArtistIds,
+    isFollowingArtist,
+    getFollowerCount,
+    toggleFollowArtist,
+    canManageContent,
+    deleteTrack,
+    deleteAlbum,
+    updateAlbumCover,
   } = useMusic();
 
   const [activeFilter, setActiveFilter] = useState<FilterType>('all');
@@ -86,6 +98,9 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedAlbumId, setSelectedAlbumId] = useState<string | null>(null);
   const [lightboxSrc, setLightboxSrc] = useState<string | null>(null);
+  const [confirmDeleteTrackId, setConfirmDeleteTrackId] = useState<string | null>(null);
+  const [confirmDeleteAlbumId, setConfirmDeleteAlbumId] = useState<string | null>(null);
+  const [updatingAlbumCover, setUpdatingAlbumCover] = useState(false);
 
   const selectedAlbum = selectedAlbumId ? albums.find((a) => a.id === selectedAlbumId) || null : null;
 
@@ -154,6 +169,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   // Filtered tracks
   const filteredTracks = tracks.filter((track) => {
     if (isExplicitFilterClean && track.isExplicit) return false;
+    if (activeFilter === 'following' && !followedArtistIds.has(track.creatorId)) return false;
     if (activeFilter === 'single' && track.releaseType !== 'single') return false;
     if (activeFilter === 'ep' && track.releaseType !== 'ep') return false;
     if (activeFilter === 'album' && track.releaseType !== 'album') return false;
@@ -178,6 +194,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   // Filtered albums
   const filteredAlbums = albums.filter((album) => {
     if (isExplicitFilterClean && album.isExplicit) return false;
+    if (activeFilter === 'following' && !followedArtistIds.has(album.creatorId)) return false;
     if (activeFilter === 'single') return false;
     if (activeFilter === 'ep' && album.releaseType !== 'ep') return false;
     if (activeFilter === 'album' && album.releaseType !== 'album') return false;
@@ -298,23 +315,52 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
                 {featuredTrack.title}
               </h1>
 
-              {/* Clickable Artist Lockup */}
-              <button
-                type="button"
-                onClick={() => onViewArtist(featuredTrack.creatorId, featuredTrack.artistName)}
-                className="inline-flex items-center gap-2.5 w-fit group"
-              >
-                <div className="w-8 h-8 rounded-full overflow-hidden border border-neutral-700 group-hover:border-cyan-400 transition-colors shrink-0">
-                  <ArtistAvatar
-                    src={featuredAvatar}
-                    name={featuredTrack.artistName}
-                    className="w-full h-full rounded-full"
-                  />
-                </div>
-                <span className="text-sm font-semibold text-neutral-200 group-hover:text-cyan-400 transition-colors">
-                  {featuredTrack.artistName}
+              {/* Clickable Artist Lockup + Follow */}
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => onViewArtist(featuredTrack.creatorId, featuredTrack.artistName)}
+                  className="inline-flex items-center gap-2.5 w-fit group"
+                >
+                  <div className="w-8 h-8 rounded-full overflow-hidden border border-neutral-700 group-hover:border-cyan-400 transition-colors shrink-0">
+                    <ArtistAvatar
+                      src={featuredAvatar}
+                      name={featuredTrack.artistName}
+                      className="w-full h-full rounded-full"
+                    />
+                  </div>
+                  <span className="text-sm font-semibold text-neutral-200 group-hover:text-cyan-400 transition-colors">
+                    {featuredTrack.artistName}
+                  </span>
+                </button>
+                <span className="text-xs font-mono text-neutral-400 tabular-nums">
+                  {getFollowerCount(featuredTrack.creatorId).toLocaleString()}{' '}
+                  {getFollowerCount(featuredTrack.creatorId) === 1 ? 'follower' : 'followers'}
                 </span>
-              </button>
+                {!canManageContent(featuredTrack.creatorId) && (
+                  <button
+                    type="button"
+                    onClick={() => void toggleFollowArtist(featuredTrack.creatorId)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold border transition-colors ${
+                      isFollowingArtist(featuredTrack.creatorId)
+                        ? 'bg-neutral-800 border-neutral-700 text-cyan-300 hover:border-neutral-600'
+                        : 'bg-cyan-500/15 border-cyan-500/50 text-cyan-200 hover:bg-cyan-500/25'
+                    }`}
+                  >
+                    {isFollowingArtist(featuredTrack.creatorId) ? (
+                      <>
+                        <UserCheck className="w-3.5 h-3.5" />
+                        <span>Following</span>
+                      </>
+                    ) : (
+                      <>
+                        <UserPlus className="w-3.5 h-3.5" />
+                        <span>Follow</span>
+                      </>
+                    )}
+                  </button>
+                )}
+              </div>
 
               {featuredTrack.description && (
                 <p className="text-sm sm:text-base text-neutral-300 leading-relaxed max-w-2xl line-clamp-3">
@@ -430,7 +476,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
       {/* Filter Bar, Genre Selector & Search */}
       <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 pt-2 border-b border-neutral-800/80 pb-4">
         <div className="flex items-center gap-1 p-1 bg-neutral-900 border border-neutral-800 rounded-xl overflow-x-auto custom-scrollbar">
-          {(['all', 'single', 'ep', 'album', 'deluxe', 'scheduled'] as const).map((filter) => (
+          {(['all', 'following', 'single', 'ep', 'album', 'deluxe', 'scheduled'] as const).map((filter) => (
             <button
               type="button"
               key={filter}
@@ -442,6 +488,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
               }`}
             >
               {filter === 'all' && 'All Releases'}
+              {filter === 'following' && 'Following'}
               {filter === 'single' && 'Singles'}
               {filter === 'ep' && "EP's"}
               {filter === 'album' && 'Albums'}
@@ -499,30 +546,53 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
             <Users className="w-4 h-4 text-cyan-400" />
             <span>Artists</span>
           </h2>
-          <div className="flex items-center gap-4 overflow-x-auto custom-scrollbar pb-2">
-            {featuredArtists.map((artist) => (
-              <button
-                type="button"
-                key={artist.id}
-                onClick={() => onViewArtist(artist.id, artist.name)}
-                className="flex flex-col items-center gap-1.5 w-24 shrink-0 group text-center"
-              >
-                <div className="w-16 h-16 rounded-full overflow-hidden border-2 border-neutral-800 group-hover:border-cyan-400 transition-colors">
-                  <ArtistAvatar
-                    src={artist.avatarUrl}
-                    name={artist.name}
-                    className="w-full h-full rounded-full"
-                    textClassName="text-base"
-                  />
+          <div className="flex items-start gap-4 overflow-x-auto custom-scrollbar pb-2">
+            {featuredArtists.map((artist) => {
+              const followers = getFollowerCount(artist.id);
+              const following = isFollowingArtist(artist.id);
+              const isOwn = canManageContent(artist.id);
+              return (
+                <div
+                  key={artist.id}
+                  className="flex flex-col items-center gap-1.5 w-28 shrink-0 text-center"
+                >
+                  <button
+                    type="button"
+                    onClick={() => onViewArtist(artist.id, artist.name)}
+                    className="flex flex-col items-center gap-1.5 w-full group"
+                  >
+                    <div className="w-16 h-16 rounded-full overflow-hidden border-2 border-neutral-800 group-hover:border-cyan-400 transition-colors">
+                      <ArtistAvatar
+                        src={artist.avatarUrl}
+                        name={artist.name}
+                        className="w-full h-full rounded-full"
+                        textClassName="text-base"
+                      />
+                    </div>
+                    <span className="text-xs font-semibold text-white group-hover:text-cyan-400 transition-colors truncate w-full">
+                      {artist.name}
+                    </span>
+                    <span className="text-[10px] font-mono text-neutral-500 tabular-nums truncate w-full">
+                      {followers.toLocaleString()} {followers === 1 ? 'follower' : 'followers'} ·{' '}
+                      {artist.releasesCount} rel
+                    </span>
+                  </button>
+                  {!isOwn && (
+                    <button
+                      type="button"
+                      onClick={() => void toggleFollowArtist(artist.id)}
+                      className={`px-2.5 py-0.5 rounded-md text-[10px] font-semibold border transition-colors ${
+                        following
+                          ? 'bg-neutral-800 border-neutral-700 text-cyan-300'
+                          : 'bg-cyan-500/15 border-cyan-500/40 text-cyan-200 hover:bg-cyan-500/25'
+                      }`}
+                    >
+                      {following ? 'Following' : 'Follow'}
+                    </button>
+                  )}
                 </div>
-                <span className="text-xs font-semibold text-white group-hover:text-cyan-400 transition-colors truncate w-full">
-                  {artist.name}
-                </span>
-                <span className="text-[10px] font-mono text-neutral-500 tabular-nums">
-                  {artist.releasesCount} {artist.releasesCount === 1 ? 'release' : 'releases'}
-                </span>
-              </button>
-            ))}
+              );
+            })}
           </div>
         </section>
       )}
@@ -534,7 +604,9 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
             <h2 className="text-xl font-bold tracking-tight text-white flex items-center gap-2">
               <Layers className="w-5 h-5 text-violet-400" />
               <span>
-                {activeFilter === 'deluxe'
+                {activeFilter === 'following'
+                  ? 'Releases from Followed Artists'
+                  : activeFilter === 'deluxe'
                   ? 'Deluxe & Expanded Editions'
                   : 'EPs, Albums & Multi-Disc Releases'}
               </span>
@@ -643,18 +715,26 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
                   <div className="pt-3 border-t border-neutral-800/80 flex items-center justify-between text-xs font-mono tabular-nums text-neutral-400 gap-2">
                     <span className="text-cyan-400/90">{album.totalPlays.toLocaleString()} streams</span>
                     <div className="flex items-center gap-2">
+                      {canManageContent(album.creatorId) && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => onAddDiscToAlbum(album)}
+                            className="text-[11px] text-violet-300 hover:text-violet-200 transition-colors"
+                            title="Add Disc 2, 3, or Deluxe tracks"
+                          >
+                            + Disc
+                          </button>
+                          <span className="text-neutral-700">·</span>
+                        </>
+                      )}
                       <button
                         type="button"
-                        onClick={() => onAddDiscToAlbum(album)}
-                        className="text-[11px] text-violet-300 hover:text-violet-200 transition-colors"
-                        title="Add Disc 2, 3, or Deluxe tracks"
-                      >
-                        + Disc
-                      </button>
-                      <span className="text-neutral-700">·</span>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedAlbumId(album.id)}
+                        onClick={() => {
+                          setConfirmDeleteAlbumId(null);
+                          setConfirmDeleteTrackId(null);
+                          setSelectedAlbumId(album.id);
+                        }}
                         className="flex items-center gap-0.5 text-xs text-neutral-200 hover:text-white transition-colors"
                       >
                         <span>Open</span>
@@ -675,7 +755,9 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
           <h2 className="text-xl font-bold tracking-tight text-white flex items-center gap-2">
             <Disc className="w-5 h-5 text-cyan-400" />
             <span>
-              {activeFilter === 'scheduled'
+              {activeFilter === 'following'
+                ? 'Tracks from Followed Artists'
+                : activeFilter === 'scheduled'
                 ? 'Scheduled Upcoming Releases'
                 : activeFilter === 'deluxe'
                 ? 'Deluxe Edition Tracks'
@@ -692,6 +774,8 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
             <p className="text-sm text-neutral-400">
               {!hasAnyReleases
                 ? 'No tracks have been published yet.'
+                : activeFilter === 'following' && followedArtistIds.size === 0
+                ? 'You are not following any artists yet. Click Follow on an artist to see their releases here.'
                 : 'No tracks match your current filter or search query.'}
             </p>
             {hasAnyReleases && hasActiveFilters && (
@@ -814,43 +898,81 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
                     </div>
                   </div>
 
-                  <div className="pt-3 mt-2 border-t border-neutral-800/80 flex items-center justify-between text-xs">
-                    <span className="font-mono tabular-nums text-neutral-400 text-[11px]">
-                      {track.playCount.toLocaleString()} plays
-                    </span>
+                  <div className="pt-3 mt-2 border-t border-neutral-800/80 text-xs">
+                    {confirmDeleteTrackId === track.id ? (
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-semibold text-red-300">Delete track?</span>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteTrackId(null)}
+                            className="px-2 py-1 rounded bg-neutral-800 hover:bg-neutral-700 text-[11px] text-neutral-200"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setConfirmDeleteTrackId(null);
+                              void deleteTrack(track.id);
+                            }}
+                            className="px-2 py-1 rounded bg-red-600 hover:bg-red-500 text-[11px] font-bold text-white"
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex items-center justify-between">
+                        <span className="font-mono tabular-nums text-neutral-400 text-[11px]">
+                          {track.playCount.toLocaleString()} plays
+                        </span>
 
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => onOpenAddToPlaylist(track)}
-                        title="Add to playlist"
-                        className="p-1.5 text-neutral-400 hover:text-white rounded hover:bg-neutral-800 transition-colors"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                      </button>
+                        <div className="flex items-center gap-1">
+                          {canManageContent(track.creatorId) && (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteTrackId(track.id)}
+                              title="Delete track"
+                              className="p-1.5 text-neutral-500 hover:text-red-400 rounded hover:bg-neutral-800 transition-colors"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
 
-                      <button
-                        type="button"
-                        onClick={() => onOpenTrackDetails(track)}
-                        title="Inspect details & AI prompt"
-                        className="p-1.5 text-neutral-400 hover:text-cyan-400 rounded hover:bg-neutral-800 transition-colors"
-                      >
-                        <Info className="w-3.5 h-3.5" />
-                      </button>
+                          <button
+                            type="button"
+                            onClick={() => onOpenAddToPlaylist(track)}
+                            title="Add to playlist"
+                            className="p-1.5 text-neutral-400 hover:text-white rounded hover:bg-neutral-800 transition-colors"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                          </button>
 
-                      <button
-                        type="button"
-                        onClick={() => toggleVote(track.id)}
-                        className={`flex items-center gap-1 px-2 py-1 rounded-md text-xs font-mono tabular-nums transition-colors ${
-                          isVoted
-                            ? 'bg-red-950/60 border border-red-800 text-red-400'
-                            : 'bg-neutral-800 hover:bg-neutral-700/80 text-neutral-300'
-                        }`}
-                      >
-                        <Heart className={`w-3.5 h-3.5 ${isVoted ? 'fill-current text-red-400' : ''}`} />
-                        <span>{track.voteCount}</span>
-                      </button>
-                    </div>
+                          <button
+                            type="button"
+                            onClick={() => onOpenTrackDetails(track)}
+                            title="Inspect details & AI prompt"
+                            className="p-1.5 text-neutral-400 hover:text-cyan-400 rounded hover:bg-neutral-800 transition-colors"
+                          >
+                            <Info className="w-3.5 h-3.5" />
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => toggleVote(track.id)}
+                            className={`flex items-center gap-1 px-2 py-1 rounded-md text-xs font-mono tabular-nums transition-colors ${
+                              isVoted
+                                ? 'bg-red-950/60 border border-red-800 text-red-400'
+                                : 'bg-neutral-800 hover:bg-neutral-700/80 text-neutral-300'
+                            }`}
+                          >
+                            <Heart className={`w-3.5 h-3.5 ${isVoted ? 'fill-current text-red-400' : ''}`} />
+                            <span>{track.voteCount}</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
               );
@@ -875,19 +997,46 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
             <div className="bg-neutral-900 border border-neutral-800 rounded-2xl max-w-2xl w-full p-5 sm:p-6 space-y-5 shadow-2xl my-auto">
               <div className="flex items-start justify-between gap-4">
                 <div className="flex items-start gap-4 min-w-0">
-                  <div
-                    onClick={() => selectedAlbum.coverUrl && setLightboxSrc(selectedAlbum.coverUrl)}
-                    className={`w-24 h-24 sm:w-28 sm:h-28 rounded-xl overflow-hidden border border-neutral-800 shrink-0 ${
-                      selectedAlbum.coverUrl ? 'cursor-zoom-in' : ''
-                    }`}
-                  >
-                    <Artwork
-                      src={selectedAlbum.coverUrl}
-                      alt={selectedAlbum.title}
-                      seed={selectedAlbum.id}
-                      className="w-full h-full object-cover"
-                      iconClassName="w-10 h-10 text-violet-400/70"
-                    />
+                  <div className="relative w-24 h-24 sm:w-28 sm:h-28 rounded-xl overflow-hidden border border-neutral-800 shrink-0 group/cover">
+                    <div
+                      onClick={() => selectedAlbum.coverUrl && setLightboxSrc(selectedAlbum.coverUrl)}
+                      className={`w-full h-full ${selectedAlbum.coverUrl ? 'cursor-zoom-in' : ''}`}
+                    >
+                      <Artwork
+                        src={selectedAlbum.coverUrl}
+                        alt={selectedAlbum.title}
+                        seed={selectedAlbum.id}
+                        className="w-full h-full object-cover"
+                        iconClassName="w-10 h-10 text-violet-400/70"
+                      />
+                    </div>
+                    {canManageContent(selectedAlbum.creatorId) && (
+                      <label
+                        onClick={(e) => e.stopPropagation()}
+                        title="Upload or replace album cover"
+                        className={`absolute inset-x-0 bottom-0 bg-neutral-950/80 hover:bg-neutral-950/95 text-[10px] font-semibold text-neutral-200 py-1 px-1.5 flex items-center justify-center gap-1 cursor-pointer transition-opacity ${
+                          selectedAlbum.coverUrl ? 'sm:opacity-0 sm:group-hover/cover:opacity-100' : 'opacity-100'
+                        }`}
+                      >
+                        <Camera className="w-3 h-3 text-cyan-400" />
+                        <span>{updatingAlbumCover ? 'Saving...' : selectedAlbum.coverUrl ? 'Change' : 'Add Cover'}</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          disabled={updatingAlbumCover}
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            e.currentTarget.value = '';
+                            if (!f) return;
+                            setUpdatingAlbumCover(true);
+                            void updateAlbumCover(selectedAlbum.id, f).finally(() =>
+                              setUpdatingAlbumCover(false)
+                            );
+                          }}
+                        />
+                      </label>
+                    )}
                   </div>
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-1.5 text-xs font-mono text-cyan-400 uppercase">
@@ -978,26 +1127,68 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
               )}
 
               {/* Primary Album Actions */}
-              <div className="flex flex-wrap items-center gap-2.5">
-                <button
-                  type="button"
-                  disabled={albumOrdered.length === 0}
-                  onClick={() => playTrackList(albumOrdered, 0)}
-                  className="flex items-center gap-2 px-4 py-2 bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 text-neutral-950 font-bold rounded-xl text-xs transition-colors"
-                >
-                  <Play className="w-3.5 h-3.5 fill-current" />
-                  <span>Play All ({albumOrdered.length})</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onAddDiscToAlbum(selectedAlbum);
-                  }}
-                  className="flex items-center gap-1.5 px-4 py-2 bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-violet-300 font-semibold rounded-xl text-xs transition-colors"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Add Disc {groupedModalDiscs.length + 1} / Deluxe</span>
-                </button>
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    disabled={albumOrdered.length === 0}
+                    onClick={() => playTrackList(albumOrdered, 0)}
+                    className="flex items-center gap-2 px-4 py-2 bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 text-neutral-950 font-bold rounded-xl text-xs transition-colors"
+                  >
+                    <Play className="w-3.5 h-3.5 fill-current" />
+                    <span>Play All ({albumOrdered.length})</span>
+                  </button>
+                  {canManageContent(selectedAlbum.creatorId) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onAddDiscToAlbum(selectedAlbum);
+                      }}
+                      className="flex items-center gap-1.5 px-4 py-2 bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-violet-300 font-semibold rounded-xl text-xs transition-colors"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Add Disc {groupedModalDiscs.length + 1} / Deluxe</span>
+                    </button>
+                  )}
+                </div>
+
+                {canManageContent(selectedAlbum.creatorId) && (
+                  confirmDeleteAlbumId === selectedAlbum.id ? (
+                    <div className="flex items-center gap-1.5 text-xs">
+                      <span className="text-red-300 font-semibold">
+                        Delete all {albumOrdered.length} tracks?
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteAlbumId(null)}
+                        className="px-2.5 py-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-200 font-semibold"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const idToDelete = selectedAlbum.id;
+                          setConfirmDeleteAlbumId(null);
+                          setSelectedAlbumId(null);
+                          void deleteAlbum(idToDelete);
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white font-bold"
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteAlbumId(selectedAlbum.id)}
+                      className="flex items-center gap-1.5 px-3 py-2 bg-neutral-900 hover:bg-red-950/60 border border-neutral-800 hover:border-red-800 text-neutral-400 hover:text-red-300 font-semibold rounded-xl text-xs transition-colors"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Delete {selectedAlbum.releaseType.toUpperCase()}</span>
+                    </button>
+                  )
+                )}
               </div>
 
               {/* Extra Release Gallery Images */}
@@ -1095,23 +1286,58 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
                               </span>
                             )}
                           </div>
-                          <div className="flex items-center gap-3 font-mono tabular-nums text-neutral-400 shrink-0">
-                            <span className="hidden sm:inline">{formatDuration(t.duration)}</span>
-                            <span>{t.playCount.toLocaleString()}</span>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (isCurrent) togglePlay();
-                                else playTrackList(albumOrdered, albumOrdered.findIndex((x) => x.id === t.id));
-                              }}
-                              className="p-1.5 rounded bg-cyan-500/20 text-cyan-300 hover:bg-cyan-500 hover:text-neutral-950 transition-colors"
-                            >
-                              {isCurrent ? (
-                                <Pause className="w-3.5 h-3.5 fill-current" />
-                              ) : (
-                                <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
-                              )}
-                            </button>
+                          <div className="flex items-center gap-2.5 font-mono tabular-nums text-neutral-400 shrink-0">
+                            {confirmDeleteTrackId === t.id ? (
+                              <div className="flex items-center gap-1 font-sans">
+                                <span className="text-[11px] text-red-300">Delete?</span>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteTrackId(null)}
+                                  className="px-1.5 py-0.5 rounded bg-neutral-800 text-[10px] text-neutral-200 hover:bg-neutral-700"
+                                >
+                                  No
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setConfirmDeleteTrackId(null);
+                                    void deleteTrack(t.id);
+                                  }}
+                                  className="px-1.5 py-0.5 rounded bg-red-600 text-[10px] font-bold text-white hover:bg-red-500"
+                                >
+                                  Yes
+                                </button>
+                              </div>
+                            ) : (
+                              <>
+                                <span className="hidden sm:inline">{formatDuration(t.duration)}</span>
+                                <span>{t.playCount.toLocaleString()}</span>
+                                {canManageContent(t.creatorId) && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteTrackId(t.id)}
+                                    title="Delete track"
+                                    className="p-1 rounded text-neutral-500 hover:text-red-400 hover:bg-neutral-900 transition-colors"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (isCurrent) togglePlay();
+                                    else playTrackList(albumOrdered, albumOrdered.findIndex((x) => x.id === t.id));
+                                  }}
+                                  className="p-1.5 rounded bg-cyan-500/20 text-cyan-300 hover:bg-cyan-500 hover:text-neutral-950 transition-colors"
+                                >
+                                  {isCurrent ? (
+                                    <Pause className="w-3.5 h-3.5 fill-current" />
+                                  ) : (
+                                    <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
+                                  )}
+                                </button>
+                              </>
+                            )}
                           </div>
                         </div>
                       );
@@ -1121,7 +1347,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
               </div>
 
               {/* About the Artist snippet */}
-              <div className="p-3.5 rounded-xl bg-neutral-950/60 border border-neutral-800 flex items-start justify-between gap-3">
+              <div className="p-3.5 rounded-xl bg-neutral-950/60 border border-neutral-800 flex flex-wrap sm:flex-nowrap items-start justify-between gap-3">
                 <div className="flex items-start gap-3 min-w-0">
                   <ArtistAvatar
                     src={albumAvatar}
@@ -1132,24 +1358,55 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
                     <span className="text-[11px] font-mono uppercase text-neutral-500">
                       About the Artist
                     </span>
-                    <p className="text-xs font-bold text-white truncate">
-                      {selectedAlbum.artistName}
-                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-xs font-bold text-white truncate">
+                        {selectedAlbum.artistName}
+                      </p>
+                      <span className="text-[10px] font-mono text-neutral-400 tabular-nums">
+                        {getFollowerCount(selectedAlbum.creatorId).toLocaleString()}{' '}
+                        {getFollowerCount(selectedAlbum.creatorId) === 1 ? 'follower' : 'followers'}
+                      </span>
+                    </div>
                     <p className="text-xs text-neutral-400 line-clamp-2 mt-0.5">
                       {albumAbout || 'No artist bio added yet.'}
                     </p>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onViewArtist(selectedAlbum.creatorId, selectedAlbum.artistName);
-                    setSelectedAlbumId(null);
-                  }}
-                  className="px-3 py-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-xs font-semibold text-white shrink-0"
-                >
-                  View Profile
-                </button>
+                <div className="flex items-center gap-2 shrink-0">
+                  {!canManageContent(selectedAlbum.creatorId) && (
+                    <button
+                      type="button"
+                      onClick={() => void toggleFollowArtist(selectedAlbum.creatorId)}
+                      className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
+                        isFollowingArtist(selectedAlbum.creatorId)
+                          ? 'bg-neutral-800 border-neutral-700 text-cyan-300'
+                          : 'bg-cyan-500/15 border-cyan-500/50 text-cyan-200 hover:bg-cyan-500/25'
+                      }`}
+                    >
+                      {isFollowingArtist(selectedAlbum.creatorId) ? (
+                        <>
+                          <UserCheck className="w-3.5 h-3.5" />
+                          <span>Following</span>
+                        </>
+                      ) : (
+                        <>
+                          <UserPlus className="w-3.5 h-3.5" />
+                          <span>Follow</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onViewArtist(selectedAlbum.creatorId, selectedAlbum.artistName);
+                      setSelectedAlbumId(null);
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-xs font-semibold text-white shrink-0"
+                  >
+                    View Profile
+                  </button>
+                </div>
               </div>
             </div>
           </div>

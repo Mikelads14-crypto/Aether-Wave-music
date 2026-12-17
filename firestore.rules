@@ -171,6 +171,8 @@ service cloud.firestore {
              isOptString(data, 'genre', 60) &&
              isOptBoundedList(data, 'galleryImages', 12) &&
              isOptBoundedList(data, 'galleryMediaIds', 12) &&
+             isOptNumber(data, 'followerCount') &&
+             (!('followerCount' in data) || data.followerCount >= 0) &&
              isOptString(data, 'updatedAt', 60);
     }
 
@@ -180,12 +182,26 @@ service cloud.firestore {
                     isValidId(artistId) &&
                     artistId == request.auth.uid &&
                     isValidArtist(incoming()) &&
-                    incoming().id == request.auth.uid;
-      allow update: if isSignedIn() &&
-                    isValidId(artistId) &&
-                    artistId == request.auth.uid &&
-                    isValidArtist(incoming()) &&
-                    incoming().id == existing().id;
+                    incoming().id == request.auth.uid &&
+                    (!('followerCount' in incoming()) || incoming().followerCount == 0);
+      allow update: if isSignedIn() && isValidId(artistId) && (
+        (artistId == request.auth.uid &&
+         isValidArtist(incoming()) &&
+         incoming().id == existing().id &&
+         (!('followerCount' in incoming())
+           ? !('followerCount' in existing())
+           : (('followerCount' in existing())
+               ? incoming().followerCount == existing().followerCount
+               : incoming().followerCount == 0))) ||
+        (artistId != request.auth.uid &&
+         incoming().diff(existing()).affectedKeys().hasOnly(['followerCount']) &&
+         incoming().followerCount is number &&
+         incoming().followerCount >= 0 &&
+         ((!('followerCount' in existing()) && incoming().followerCount == 1) ||
+          (('followerCount' in existing()) &&
+           (incoming().followerCount == existing().followerCount + 1 ||
+            incoming().followerCount == existing().followerCount - 1))))
+      );
       allow delete: if isSignedIn() && isValidId(artistId) && artistId == request.auth.uid;
     }
 
@@ -234,6 +250,27 @@ service cloud.firestore {
                     isValidVote(incoming()) &&
                     incoming().userId == request.auth.uid;
       allow delete: if isSignedIn() && isValidId(voteId) && existing().userId == request.auth.uid;
+    }
+
+    // FOLLOW RULES
+    function isValidFollow(data, followId) {
+      return data.keys().hasAll(['followerId', 'artistId']) &&
+             data.keys().hasOnly(['followerId', 'artistId', 'createdAt']) &&
+             data.followerId is string && data.followerId.size() > 0 && data.followerId.size() <= 128 &&
+             data.artistId is string && data.artistId.size() > 0 && data.artistId.size() <= 128 &&
+             data.followerId != data.artistId &&
+             followId == data.followerId + '_' + data.artistId &&
+             isOptString(data, 'createdAt', 60);
+    }
+
+    match /follows/{followId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() &&
+                    isValidId(followId) &&
+                    isValidFollow(incoming(), followId) &&
+                    incoming().followerId == request.auth.uid;
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(followId) && existing().followerId == request.auth.uid;
     }
   }
 }

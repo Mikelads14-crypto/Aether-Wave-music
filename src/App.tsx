@@ -68,7 +68,7 @@ function makeHandle(name: string): string {
 }
 
 function MainApp() {
-  const { user, authReady, activeTrack, tracks, albums, artistProfiles } = useMusic();
+  const { user, authReady, activeTrack, tracks, albums, artistProfiles, getFollowerCount, followedArtistIds } = useMusic();
   const [currentTab, setCurrentTab] = useState<string>('explore');
   const [isPublishOpen, setIsPublishOpen] = useState(false);
   const [targetAlbumForDisc, setTargetAlbumForDisc] = useState<Album | null>(null);
@@ -90,7 +90,7 @@ function MainApp() {
       (a) => a.creatorId === id || (!prof && hintName && a.artistName.toLowerCase() === hintName.toLowerCase())
     );
 
-    const isCurrentUser = Boolean(user && user.uid === id);
+    const isCurrentUser = Boolean(user && (user.uid === id || id === 'creator-current'));
     const name =
       prof?.name ||
       artistTracks[0]?.artistName ||
@@ -153,10 +153,12 @@ function MainApp() {
       releasesCount: standaloneSingles + artistAlbums.length,
       totalStreams,
       totalVotes,
+      followersCount: getFollowerCount(id),
+      followingCount: isCurrentUser ? followedArtistIds.size : undefined,
       galleryImages: Array.from(gallerySet),
       verified: Boolean(isCurrentUser && user?.emailVerified),
     };
-  }, [selectedArtistRef, artistProfiles, tracks, albums, user]);
+  }, [selectedArtistRef, artistProfiles, tracks, albums, user, getFollowerCount, followedArtistIds]);
 
   if (!authReady && !user) {
     return (

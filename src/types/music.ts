@@ -22,6 +22,7 @@ export interface ArtistProfile {
   genre?: string;
   galleryImages?: string[];
   galleryMediaIds?: string[];
+  followerCount?: number;
   updatedAt?: string;
 }
 
@@ -141,6 +142,8 @@ export interface Artist {
   releasesCount: number;
   totalStreams: number;
   totalVotes: number;
+  followersCount: number;
+  followingCount?: number;
   galleryImages: string[];
   verified: boolean;
 }

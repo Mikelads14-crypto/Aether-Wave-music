@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Track } from '../types/music';
 import { useMusic } from '../context/MusicContext';
 import { Artwork, ArtistAvatar, LightboxModal } from './MediaFallback';
@@ -11,6 +11,10 @@ import {
   Heart,
   Images,
   Calendar,
+  Trash2,
+  Camera,
+  UserPlus,
+  UserCheck,
 } from 'lucide-react';
 
 interface TrackDetailsModalProps {
@@ -34,13 +38,28 @@ export const TrackDetailsModal: React.FC<TrackDetailsModalProps> = ({
     togglePlay,
     userVotes,
     toggleVote,
+    canManageContent,
+    deleteTrack,
+    updateTrackCover,
+    isFollowingArtist,
+    getFollowerCount,
+    toggleFollowArtist,
   } = useMusic();
   const [copied, setCopied] = useState(false);
   const [lightboxSrc, setLightboxSrc] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [updatingCover, setUpdatingCover] = useState(false);
+
+  useEffect(() => {
+    setConfirmDelete(false);
+    setLightboxSrc(null);
+  }, [track?.id]);
 
   if (!track) return null;
 
-  const freshTrack = tracks.find((t) => t.id === track.id) || track;
+  const freshTrack = tracks.find((t) => t.id === track.id);
+  if (!freshTrack) return null;
+
   const parentAlbum = freshTrack.albumId
     ? albums.find((a) => a.id === freshTrack.albumId)
     : undefined;
@@ -54,6 +73,9 @@ export const TrackDetailsModal: React.FC<TrackDetailsModalProps> = ({
 
   const isCurrent = isPlaying && activeTrack?.id === freshTrack.id;
   const isVoted = userVotes.has(freshTrack.id);
+  const isOwner = canManageContent(freshTrack.creatorId);
+  const followerCount = getFollowerCount(freshTrack.creatorId);
+  const isFollowing = isFollowingArtist(freshTrack.creatorId);
 
   const copyPrompt = () => {
     if (!freshTrack.prompt) return;
@@ -79,19 +101,44 @@ export const TrackDetailsModal: React.FC<TrackDetailsModalProps> = ({
         </div>
 
         <div className="flex items-start gap-4">
-          <div
-            onClick={() => freshTrack.coverUrl && setLightboxSrc(freshTrack.coverUrl)}
-            className={`w-24 h-24 rounded-xl overflow-hidden border border-neutral-800 shadow-md shrink-0 ${
-              freshTrack.coverUrl ? 'cursor-zoom-in' : ''
-            }`}
-          >
-            <Artwork
-              src={freshTrack.coverUrl}
-              alt={freshTrack.title}
-              seed={freshTrack.id}
-              className="w-full h-full object-cover"
-              iconClassName="w-8 h-8 text-cyan-400/70"
-            />
+          <div className="relative w-24 h-24 rounded-xl overflow-hidden border border-neutral-800 shadow-md shrink-0 group/cover">
+            <div
+              onClick={() => freshTrack.coverUrl && setLightboxSrc(freshTrack.coverUrl)}
+              className={`w-full h-full ${freshTrack.coverUrl ? 'cursor-zoom-in' : ''}`}
+            >
+              <Artwork
+                src={freshTrack.coverUrl}
+                alt={freshTrack.title}
+                seed={freshTrack.id}
+                className="w-full h-full object-cover"
+                iconClassName="w-8 h-8 text-cyan-400/70"
+              />
+            </div>
+            {isOwner && (
+              <label
+                onClick={(e) => e.stopPropagation()}
+                title="Upload or replace cover art"
+                className={`absolute inset-x-0 bottom-0 bg-neutral-950/80 hover:bg-neutral-950/95 text-[10px] font-semibold text-neutral-200 py-1 px-1 flex items-center justify-center gap-1 cursor-pointer transition-opacity ${
+                  freshTrack.coverUrl ? 'sm:opacity-0 sm:group-hover/cover:opacity-100' : 'opacity-100'
+                }`}
+              >
+                <Camera className="w-3 h-3 text-cyan-400" />
+                <span>{updatingCover ? 'Saving...' : freshTrack.coverUrl ? 'Change' : 'Add Cover'}</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  disabled={updatingCover}
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    e.currentTarget.value = '';
+                    if (!f) return;
+                    setUpdatingCover(true);
+                    void updateTrackCover(freshTrack.id, f).finally(() => setUpdatingCover(false));
+                  }}
+                />
+              </label>
+            )}
           </div>
           <div className="min-w-0 flex-1 space-y-1.5">
             <div className="flex items-center gap-2">
@@ -103,22 +150,27 @@ export const TrackDetailsModal: React.FC<TrackDetailsModalProps> = ({
               )}
             </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                onViewArtist(freshTrack.creatorId, freshTrack.artistName);
-                onClose();
-              }}
-              className="text-xs text-cyan-400 hover:text-cyan-300 font-medium inline-flex items-center gap-2 transition-colors"
-            >
-              <ArtistAvatar
-                src={artistAvatar}
-                name={freshTrack.artistName}
-                className="w-5 h-5 rounded-full"
-                textClassName="text-[9px]"
-              />
-              <span>{freshTrack.artistName}</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  onViewArtist(freshTrack.creatorId, freshTrack.artistName);
+                  onClose();
+                }}
+                className="text-xs text-cyan-400 hover:text-cyan-300 font-medium inline-flex items-center gap-2 transition-colors"
+              >
+                <ArtistAvatar
+                  src={artistAvatar}
+                  name={freshTrack.artistName}
+                  className="w-5 h-5 rounded-full"
+                  textClassName="text-[9px]"
+                />
+                <span>{freshTrack.artistName}</span>
+              </button>
+              <span className="text-[10px] font-mono text-neutral-400 tabular-nums">
+                {followerCount.toLocaleString()} {followerCount === 1 ? 'follower' : 'followers'}
+              </span>
+            </div>
 
             <div className="flex flex-wrap items-center gap-1.5 text-xs font-mono text-neutral-400">
               <span className="text-white font-semibold">{freshTrack.aiTool}</span>
@@ -223,25 +275,50 @@ export const TrackDetailsModal: React.FC<TrackDetailsModalProps> = ({
         )}
 
         {/* About the Artist */}
-        <div className="p-3.5 rounded-xl bg-neutral-950/60 border border-neutral-800 flex items-start gap-3">
-          <ArtistAvatar
-            src={artistAvatar}
-            name={freshTrack.artistName}
-            className="w-10 h-10 rounded-full shrink-0 border border-neutral-700"
-          />
-          <div className="min-w-0 flex-1 space-y-0.5">
-            <span className="text-[11px] font-mono uppercase text-neutral-500">
-              About the Artist
-            </span>
-            <p className="text-xs font-bold text-white">{freshTrack.artistName}</p>
-            <p className="text-xs text-neutral-300 leading-relaxed">
-              {aboutArtist || 'No artist bio added yet.'}
-            </p>
+        <div className="p-3.5 rounded-xl bg-neutral-950/60 border border-neutral-800 flex items-start justify-between gap-3">
+          <div className="flex items-start gap-3 min-w-0">
+            <ArtistAvatar
+              src={artistAvatar}
+              name={freshTrack.artistName}
+              className="w-10 h-10 rounded-full shrink-0 border border-neutral-700"
+            />
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <span className="text-[11px] font-mono uppercase text-neutral-500">
+                About the Artist
+              </span>
+              <p className="text-xs font-bold text-white">{freshTrack.artistName}</p>
+              <p className="text-xs text-neutral-300 leading-relaxed">
+                {aboutArtist || 'No artist bio added yet.'}
+              </p>
+            </div>
           </div>
+          {!isOwner && (
+            <button
+              type="button"
+              onClick={() => void toggleFollowArtist(freshTrack.creatorId)}
+              className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold border shrink-0 transition-colors ${
+                isFollowing
+                  ? 'bg-neutral-800 border-neutral-700 text-cyan-300'
+                  : 'bg-cyan-500/15 border-cyan-500/50 text-cyan-200 hover:bg-cyan-500/25'
+              }`}
+            >
+              {isFollowing ? (
+                <>
+                  <UserCheck className="w-3.5 h-3.5" />
+                  <span>Following</span>
+                </>
+              ) : (
+                <>
+                  <UserPlus className="w-3.5 h-3.5" />
+                  <span>Follow</span>
+                </>
+              )}
+            </button>
+          )}
         </div>
 
-        {/* Play and Vote actions */}
-        <div className="flex items-center justify-between pt-2 border-t border-neutral-800">
+        {/* Play, Vote & Owner Delete actions */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-neutral-800">
           <div className="flex items-center gap-2 font-mono text-xs text-neutral-400 tabular-nums">
             <span>{freshTrack.playCount.toLocaleString()} plays</span>
             <span>·</span>
@@ -259,21 +336,59 @@ export const TrackDetailsModal: React.FC<TrackDetailsModalProps> = ({
             </button>
           </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              if (isCurrent) togglePlay();
-              else playTrack(freshTrack);
-            }}
-            className="flex items-center gap-2 px-5 py-2.5 bg-cyan-500 hover:bg-cyan-400 text-neutral-950 font-bold rounded-xl text-xs transition-colors"
-          >
-            {isCurrent ? (
-              <Pause className="w-4 h-4 fill-current" />
-            ) : (
-              <Play className="w-4 h-4 fill-current ml-0.5" />
+          <div className="flex items-center gap-2">
+            {isOwner && (
+              confirmDelete ? (
+                <div className="flex items-center gap-1.5 text-xs">
+                  <span className="text-red-300 font-semibold">Delete?</span>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDelete(false)}
+                    className="px-2.5 py-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-200 font-semibold"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const idToDelete = freshTrack.id;
+                      setConfirmDelete(false);
+                      void deleteTrack(idToDelete);
+                      onClose();
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white font-bold"
+                  >
+                    Delete
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmDelete(true)}
+                  className="flex items-center gap-1.5 px-3 py-2 bg-neutral-900 hover:bg-red-950/60 border border-neutral-800 hover:border-red-800 text-neutral-400 hover:text-red-300 font-semibold rounded-xl text-xs transition-colors"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Delete</span>
+                </button>
+              )
             )}
-            <span>{isCurrent ? 'Pause' : 'Stream Track'}</span>
-          </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (isCurrent) togglePlay();
+                else playTrack(freshTrack);
+              }}
+              className="flex items-center gap-2 px-5 py-2.5 bg-cyan-500 hover:bg-cyan-400 text-neutral-950 font-bold rounded-xl text-xs transition-colors"
+            >
+              {isCurrent ? (
+                <Pause className="w-4 h-4 fill-current" />
+              ) : (
+                <Play className="w-4 h-4 fill-current ml-0.5" />
+              )}
+              <span>{isCurrent ? 'Pause' : 'Stream Track'}</span>
+            </button>
+          </div>
         </div>
       </div>
 

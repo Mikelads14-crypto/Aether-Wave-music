@@ -53,11 +53,11 @@ export const Artwork: React.FC<ArtworkProps> = ({
       <img
         src={src}
         alt={alt}
-        referrerPolicy="no-referrer"
+        referrerPolicy={src.startsWith('http') ? 'no-referrer' : undefined}
         draggable={false}
         onContextMenu={(e) => e.preventDefault()}
         onError={() => setHasError(true)}
-        className={className}
+        className={`bg-neutral-900 ${className}`}
       />
     );
   }
@@ -103,11 +103,11 @@ export const ArtistAvatar: React.FC<ArtistAvatarProps> = ({
       <img
         src={src}
         alt={name}
-        referrerPolicy="no-referrer"
+        referrerPolicy={src.startsWith('http') ? 'no-referrer' : undefined}
         draggable={false}
         onContextMenu={(e) => e.preventDefault()}
         onError={() => setHasError(true)}
-        className={`object-cover ${className}`}
+        className={`object-cover bg-neutral-900 ${className}`}
       />
     );
   }
@@ -149,11 +149,11 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({ src, alt = 'Image 
       <img
         src={src}
         alt={alt}
-        referrerPolicy="no-referrer"
+        referrerPolicy={src.startsWith('http') ? 'no-referrer' : undefined}
         draggable={false}
         onClick={(e) => e.stopPropagation()}
         onContextMenu={(e) => e.preventDefault()}
-        className="max-w-full max-h-[85vh] rounded-xl object-contain border border-neutral-800 shadow-2xl"
+        className="max-w-full max-h-[85vh] rounded-xl object-contain bg-neutral-900 border border-neutral-800 shadow-2xl"
       />
     </div>
   );
