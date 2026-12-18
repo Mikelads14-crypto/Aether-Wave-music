@@ -389,7 +389,7 @@ export const Header: React.FC<HeaderProps> = ({
             <Radio className="w-4 h-4 text-white" />
           </div>
           <span className="text-lg xl:text-xl font-bold tracking-tight text-white group-hover:text-cyan-400 transition-colors">
-            AetherWave
+            Zyllaria
           </span>
         </button>
 

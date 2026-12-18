@@ -1,6 +1,6 @@
 {
-  "name": "AetherWave - AI Music Publishing & Discovery",
-  "description": "Premier publishing platform for AI-generated music. Stream singles, EPs, and albums, vote on charts, apply live AudioMod effects, and track stream analytics.",
+  "name": "Zyllaria – Decentralized AI Music Publishing & Streaming Platform",
+  "description": "Discover, publish, and stream AI-generated singles, EPs, albums, and deluxe editions on Zyllaria. Vote on live charts, apply studio AudioMod DSP effects, and explore creator profiles.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

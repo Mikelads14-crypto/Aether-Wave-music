@@ -514,7 +514,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
 
           <div className="space-y-2 max-w-xl mx-auto">
             <h1 className="text-3xl sm:text-4xl font-extrabold text-white tracking-tight">
-              AetherWave Music Publishing
+              Zyllaria Music Publishing
             </h1>
             <p className="text-sm text-neutral-300 leading-relaxed">
               No music has been posted yet. Drop real audio files from your device to publish

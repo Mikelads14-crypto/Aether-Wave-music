@@ -34,7 +34,7 @@ export const AuthGate: React.FC = () => {
         {/* Title & Tagline */}
         <div className="space-y-2">
           <h1 className="text-3xl font-extrabold tracking-tight text-white">
-            AetherWave
+            Zyllaria
           </h1>
           <p className="text-xs text-neutral-400 max-w-xs mx-auto">
             The premier decentralized publishing & streaming platform for AI music, AudioMod audio DSP, and Waves video shorts.
