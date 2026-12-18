@@ -1,7 +1,7 @@
-# Security Specification: AetherWave AI Music Platform
+# Security Specification: Zyllaria AI Music Platform
 
 ## 1. Data Invariants
-- `tracks`: Public music catalog readable by anyone so every signed-in account sees published releases. Only authenticated creators can create tracks with `creatorId == request.auth.uid`, `playCount == 0`, and `voteCount == 0`. Updates require ownership or a single-field `playCount` (+1) / `voteCount` (±1) counter change.
+- `tracks`: Public music catalog readable by anyone so every signed-in account sees published releases. Only authenticated creators can create tracks with `creatorId == request.auth.uid`, `playCount == 0`, `voteCount == 0`, and zero/absent period counters. Updates require ownership (with all counters immutable) or a valid `playCount` (+1) / `voteCount` (±1) counter change optionally accompanied by monotonic UTC `dayKey`/`weekKey`/`monthKey` rollover updates.
 - `albums`: Public EP/album/deluxe catalog readable by anyone. Only authenticated creators can create, update, or delete their own albums, plus single-field `totalPlays` (+1) / `totalVotes` (±1) updates.
 - `artists`: Public creator profiles keyed by Firebase Auth UID (no PII). Only the owning user can create/edit/delete their profile and cannot self-modify `followerCount`. Other signed-in users may only increment/decrement `followerCount` by 1.
 - `playlists`: Public playlists can be read by anyone; private playlists only by their creator. Writes restricted strictly to the creator.

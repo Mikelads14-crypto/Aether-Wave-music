@@ -38,6 +38,65 @@ service cloud.firestore {
       return resource.data;
     }
 
+    function isOptPatternString(data, key, maxLen, pattern) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen && data[key].matches(pattern));
+    }
+
+    function isOptNonNegNumber(data, key) {
+      return !(key in data) || (data[key] is number && data[key] >= 0);
+    }
+
+    function isFieldUnchanged(inc, ext, key) {
+      return (!(key in inc) && !(key in ext)) || ((key in inc) && (key in ext) && inc[key] == ext[key]);
+    }
+
+    function optZero(data, key) {
+      return (key in data) ? data[key] : 0;
+    }
+
+    function isValidPlayPeriod(inc, ext, keyF, playsF, votesF) {
+      return (isFieldUnchanged(inc, ext, keyF) &&
+              isFieldUnchanged(inc, ext, playsF) &&
+              isFieldUnchanged(inc, ext, votesF)) ||
+             ((keyF in ext) && (keyF in inc) && inc[keyF] == ext[keyF] &&
+              (playsF in inc) && inc[playsF] == optZero(ext, playsF) + 1 &&
+              optZero(inc, votesF) == optZero(ext, votesF)) ||
+             ((keyF in inc) && (!(keyF in ext) || inc[keyF] > ext[keyF]) &&
+              (playsF in inc) && inc[playsF] == 1 &&
+              (votesF in inc) && inc[votesF] == 0);
+    }
+
+    function isValidUpvotePeriod(inc, ext, keyF, playsF, votesF) {
+      return (isFieldUnchanged(inc, ext, keyF) &&
+              isFieldUnchanged(inc, ext, playsF) &&
+              isFieldUnchanged(inc, ext, votesF)) ||
+             ((keyF in ext) && (keyF in inc) && inc[keyF] == ext[keyF] &&
+              (votesF in inc) && inc[votesF] == optZero(ext, votesF) + 1 &&
+              optZero(inc, playsF) == optZero(ext, playsF)) ||
+             ((keyF in inc) && (!(keyF in ext) || inc[keyF] > ext[keyF]) &&
+              (votesF in inc) && inc[votesF] == 1 &&
+              (playsF in inc) && inc[playsF] == 0);
+    }
+
+    function isValidUnvotePeriod(inc, ext, keyF, playsF, votesF) {
+      return isFieldUnchanged(inc, ext, keyF) &&
+             isFieldUnchanged(inc, ext, playsF) &&
+             (isFieldUnchanged(inc, ext, votesF) ||
+              ((votesF in inc) && inc[votesF] >= 0 && inc[votesF] == optZero(ext, votesF) - 1));
+    }
+
+    function areTrackPeriodsUnchanged(inc, ext) {
+      return isFieldUnchanged(inc, ext, 'dayKey') &&
+             isFieldUnchanged(inc, ext, 'dayPlays') &&
+             isFieldUnchanged(inc, ext, 'dayVotes') &&
+             isFieldUnchanged(inc, ext, 'weekKey') &&
+             isFieldUnchanged(inc, ext, 'weekPlays') &&
+             isFieldUnchanged(inc, ext, 'weekVotes') &&
+             isFieldUnchanged(inc, ext, 'monthKey') &&
+             isFieldUnchanged(inc, ext, 'monthPlays') &&
+             isFieldUnchanged(inc, ext, 'monthVotes');
+    }
+
     // TRACK RULES (public catalog, no PII)
     function isValidTrack(data) {
       return data.keys().hasAll([
@@ -51,8 +110,11 @@ service cloud.firestore {
                'isBonusTrack', 'coverUrl', 'coverMediaId', 'galleryImages',
                'galleryMediaIds', 'audioUrl', 'audioMediaId', 'videoUrl',
                'videoMediaId', 'videoDuration', 'genre', 'aiTool', 'prompt',
-               'description', 'isExplicit', 'playCount', 'voteCount', 'duration',
-               'scheduledReleaseDate', 'status', 'createdAt'
+               'description', 'isExplicit', 'playCount', 'voteCount',
+               'dayKey', 'dayPlays', 'dayVotes',
+               'weekKey', 'weekPlays', 'weekVotes',
+               'monthKey', 'monthPlays', 'monthVotes',
+               'duration', 'scheduledReleaseDate', 'status', 'createdAt'
              ]) &&
              data.title is string && data.title.size() > 0 && data.title.size() <= 100 &&
              data.artistName is string && data.artistName.size() > 0 && data.artistName.size() <= 100 &&
@@ -62,6 +124,15 @@ service cloud.firestore {
              data.isExplicit is bool &&
              data.playCount is number && data.playCount >= 0 &&
              data.voteCount is number && data.voteCount >= 0 &&
+             isOptPatternString(data, 'dayKey', 10, '^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+             isOptNonNegNumber(data, 'dayPlays') &&
+             isOptNonNegNumber(data, 'dayVotes') &&
+             isOptPatternString(data, 'weekKey', 8, '^[0-9]{4}-W[0-9]{2}$') &&
+             isOptNonNegNumber(data, 'weekPlays') &&
+             isOptNonNegNumber(data, 'weekVotes') &&
+             isOptPatternString(data, 'monthKey', 7, '^[0-9]{4}-[0-9]{2}$') &&
+             isOptNonNegNumber(data, 'monthPlays') &&
+             isOptNonNegNumber(data, 'monthVotes') &&
              data.status in ['published', 'scheduled'] &&
              isOptString(data, 'id', 128) &&
              isOptString(data, 'artistAvatarUrl', 500) &&
@@ -99,17 +170,47 @@ service cloud.firestore {
                     isValidTrack(incoming()) &&
                     incoming().creatorId == request.auth.uid &&
                     incoming().playCount == 0 &&
-                    incoming().voteCount == 0;
+                    incoming().voteCount == 0 &&
+                    optZero(incoming(), 'dayPlays') == 0 &&
+                    optZero(incoming(), 'dayVotes') == 0 &&
+                    optZero(incoming(), 'weekPlays') == 0 &&
+                    optZero(incoming(), 'weekVotes') == 0 &&
+                    optZero(incoming(), 'monthPlays') == 0 &&
+                    optZero(incoming(), 'monthVotes') == 0;
       allow update: if isSignedIn() && isValidId(trackId) && isValidTrack(incoming()) && (
         (existing().creatorId == request.auth.uid &&
          incoming().creatorId == existing().creatorId &&
          incoming().playCount == existing().playCount &&
-         incoming().voteCount == existing().voteCount) ||
-        (incoming().diff(existing()).affectedKeys().hasOnly(['playCount']) &&
-         incoming().playCount == existing().playCount + 1) ||
-        (incoming().diff(existing()).affectedKeys().hasOnly(['voteCount']) &&
-         (incoming().voteCount == existing().voteCount + 1 ||
-          (incoming().voteCount == existing().voteCount - 1 && incoming().voteCount >= 0)))
+         incoming().voteCount == existing().voteCount &&
+         areTrackPeriodsUnchanged(incoming(), existing())) ||
+        (incoming().diff(existing()).affectedKeys().hasOnly([
+           'playCount', 'dayKey', 'dayPlays', 'dayVotes',
+           'weekKey', 'weekPlays', 'weekVotes',
+           'monthKey', 'monthPlays', 'monthVotes'
+         ]) &&
+         incoming().playCount == existing().playCount + 1 &&
+         isValidPlayPeriod(incoming(), existing(), 'dayKey', 'dayPlays', 'dayVotes') &&
+         isValidPlayPeriod(incoming(), existing(), 'weekKey', 'weekPlays', 'weekVotes') &&
+         isValidPlayPeriod(incoming(), existing(), 'monthKey', 'monthPlays', 'monthVotes')) ||
+        (incoming().diff(existing()).affectedKeys().hasOnly([
+           'voteCount', 'dayKey', 'dayPlays', 'dayVotes',
+           'weekKey', 'weekPlays', 'weekVotes',
+           'monthKey', 'monthPlays', 'monthVotes'
+         ]) &&
+         incoming().voteCount == existing().voteCount + 1 &&
+         isValidUpvotePeriod(incoming(), existing(), 'dayKey', 'dayPlays', 'dayVotes') &&
+         isValidUpvotePeriod(incoming(), existing(), 'weekKey', 'weekPlays', 'weekVotes') &&
+         isValidUpvotePeriod(incoming(), existing(), 'monthKey', 'monthPlays', 'monthVotes')) ||
+        (incoming().diff(existing()).affectedKeys().hasOnly([
+           'voteCount', 'dayKey', 'dayPlays', 'dayVotes',
+           'weekKey', 'weekPlays', 'weekVotes',
+           'monthKey', 'monthPlays', 'monthVotes'
+         ]) &&
+         incoming().voteCount == existing().voteCount - 1 &&
+         incoming().voteCount >= 0 &&
+         isValidUnvotePeriod(incoming(), existing(), 'dayKey', 'dayPlays', 'dayVotes') &&
+         isValidUnvotePeriod(incoming(), existing(), 'weekKey', 'weekPlays', 'weekVotes') &&
+         isValidUnvotePeriod(incoming(), existing(), 'monthKey', 'monthPlays', 'monthVotes'))
       );
       allow delete: if isSignedIn() && isValidId(trackId) && existing().creatorId == request.auth.uid;
     }

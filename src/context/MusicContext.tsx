@@ -36,6 +36,12 @@ import {
   saveImageMedia,
   saveMediaBlob,
 } from '../lib/mediaStore';
+import {
+  applyLocalPeriodPlay,
+  applyLocalPeriodVote,
+  buildFirestorePeriodPlayPatch,
+  buildFirestorePeriodVotePatch,
+} from '../lib/chartPeriods';
 
 export interface DraftTrackInput {
   title: string;
@@ -2697,8 +2703,10 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const recordVerifiedPlay = useCallback(
     async (trackId: string, albumId?: string) => {
+      const targetTrack = tracksRef.current.find((t) => t.id === trackId);
+      const now = new Date();
       setTracks((prev) =>
-        prev.map((t) => (t.id === trackId ? { ...t, playCount: t.playCount + 1 } : t))
+        prev.map((t) => (t.id === trackId ? applyLocalPeriodPlay(t, now) : t))
       );
 
       if (albumId) {
@@ -2709,10 +2717,21 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
       if (!auth.currentUser) return;
       if (syncedIdsRef.current.has(`tracks:${trackId}`)) {
+        const patch = buildFirestorePeriodPlayPatch(targetTrack, increment, now);
         try {
-          await updateDoc(doc(db, 'tracks', trackId), { playCount: increment(1) });
+          await updateDoc(doc(db, 'tracks', trackId), patch);
         } catch (err) {
-          if (getFirestoreErrorCode(err) !== 'not-found') {
+          const code = getFirestoreErrorCode(err);
+          if (code === 'permission-denied') {
+            // Concurrent period rollover or slightly skewed clock: still record the lifetime play.
+            try {
+              await updateDoc(doc(db, 'tracks', trackId), { playCount: increment(1) });
+            } catch (retryErr) {
+              if (getFirestoreErrorCode(retryErr) !== 'not-found') {
+                reportFirestoreError(retryErr, OperationType.UPDATE, `tracks/${trackId}`);
+              }
+            }
+          } else if (code !== 'not-found') {
             reportFirestoreError(err, OperationType.UPDATE, `tracks/${trackId}`);
           }
         }
@@ -2848,7 +2867,8 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const toggleVote = async (trackId: string) => {
     const isVoted = userVotes.has(trackId);
-    const delta = isVoted ? -1 : 1;
+    const delta: 1 | -1 = isVoted ? -1 : 1;
+    const now = new Date();
     const targetTrack = tracksRef.current.find((t) => t.id === trackId);
     const matchingWaves = wavesRef.current.filter((w) => w.trackId === trackId);
 
@@ -2860,7 +2880,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     });
 
     setTracks((prev) =>
-      prev.map((t) => (t.id === trackId ? { ...t, voteCount: Math.max(0, t.voteCount + delta) } : t))
+      prev.map((t) => (t.id === trackId ? applyLocalPeriodVote(t, delta, now) : t))
     );
 
     if (targetTrack?.albumId) {
@@ -2902,10 +2922,20 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
 
     if (syncedIdsRef.current.has(`tracks:${trackId}`)) {
+      const patch = buildFirestorePeriodVotePatch(targetTrack, delta, increment, now);
       try {
-        await updateDoc(doc(db, 'tracks', trackId), { voteCount: increment(delta) });
+        await updateDoc(doc(db, 'tracks', trackId), patch);
       } catch (err) {
-        if (getFirestoreErrorCode(err) !== 'not-found') {
+        const code = getFirestoreErrorCode(err);
+        if (code === 'permission-denied') {
+          try {
+            await updateDoc(doc(db, 'tracks', trackId), { voteCount: increment(delta) });
+          } catch (retryErr) {
+            if (getFirestoreErrorCode(retryErr) !== 'not-found') {
+              reportFirestoreError(retryErr, OperationType.UPDATE, `tracks/${trackId}`);
+            }
+          }
+        } else if (code !== 'not-found') {
           reportFirestoreError(err, OperationType.UPDATE, `tracks/${trackId}`);
         }
       }

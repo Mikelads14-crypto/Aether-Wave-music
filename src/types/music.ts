@@ -59,6 +59,15 @@ export interface Track {
   isExplicit: boolean;
   playCount: number;
   voteCount: number;
+  dayKey?: string;
+  dayPlays?: number;
+  dayVotes?: number;
+  weekKey?: string;
+  weekPlays?: number;
+  weekVotes?: number;
+  monthKey?: string;
+  monthPlays?: number;
+  monthVotes?: number;
   duration: number;
   bpm?: number;
   audioPreset?: string;
