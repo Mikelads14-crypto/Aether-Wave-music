@@ -482,7 +482,7 @@ export const Header: React.FC<HeaderProps> = ({
 
           {user && (
             <div className="flex items-center gap-1.5 pl-2 border-l border-neutral-800 shrink-0">
-              {!isLocalOnlySession && (
+              {!isLocalOnlySession ? (
                 <button
                   type="button"
                   onClick={() => void syncNow()}
@@ -491,23 +491,44 @@ export const Header: React.FC<HeaderProps> = ({
                     isSyncing
                       ? 'Syncing account and catalog...'
                       : unsyncedOwnedCount > 0
-                      ? `Sync now (${unsyncedOwnedCount} local ${unsyncedOwnedCount === 1 ? 'item' : 'items'} waiting to share)`
-                      : 'Sync account & catalog'
+                      ? `Sync now (${unsyncedOwnedCount} local ${unsyncedOwnedCount === 1 ? 'item' : 'items'} waiting to sync${user.email ? ` to ${user.email}` : ''})`
+                      : user.email
+                      ? `Synced to ${user.email}`
+                      : 'Synced to your Google account'
                   }
                   aria-label="Sync account and catalog"
-                  className={`p-1.5 rounded-md hover:bg-neutral-800 transition-colors shrink-0 disabled:opacity-60 ${
+                  className={`relative p-1.5 rounded-md hover:bg-neutral-800 transition-colors shrink-0 disabled:opacity-60 ${
                     unsyncedOwnedCount > 0
                       ? 'text-amber-400 hover:text-amber-300'
                       : 'text-neutral-400 hover:text-cyan-400'
                   }`}
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
+                  {!isSyncing && (
+                    <span
+                      aria-hidden="true"
+                      className={`absolute top-1 right-1 w-1.5 h-1.5 rounded-full ${
+                        unsyncedOwnedCount > 0 ? 'bg-amber-400' : 'bg-emerald-400'
+                      }`}
+                    />
+                  )}
                 </button>
+              ) : (
+                <span
+                  title="Local-only preview — sign in with Google to sync across devices"
+                  className="hidden sm:inline text-[11px] font-mono text-violet-300 px-1"
+                >
+                  Local preview
+                </span>
               )}
               <button
                 type="button"
                 onClick={onOpenMyProfile}
-                title={`Open artist profile (${displayName}${user.email ? ` · ${user.email}` : ''})`}
+                title={
+                  isLocalOnlySession
+                    ? `Local preview profile (${displayName})`
+                    : `Open artist profile (${displayName}${user.email ? ` · ${user.email}` : ''})`
+                }
                 className="w-8 h-8 rounded-full overflow-hidden border border-neutral-700 hover:border-cyan-400 transition-colors shrink-0"
               >
                 <ArtistAvatar src={avatarSrc} name={displayName} className="w-full h-full rounded-full" />

@@ -8,6 +8,7 @@
 - `waves`: Public short-form Song Wave videos (duration <= 60s) readable by anyone. Only authenticated creators can create (`creatorId == request.auth.uid`, `likes == 0`, `views == 0`), edit, or delete their own waves, plus single-field `views` (+1) / `likes` (±1) updates.
 - `votes`: Readable only by the voter (`userId == request.auth.uid`). Document ID follows `{userId}_{trackId}` pattern. Updates disabled; users can only create or delete their own vote.
 - `follows`: Readable only by the follower or followed artist (`followerId == request.auth.uid || artistId == request.auth.uid`). Document ID follows `{followerId}_{artistId}` pattern; self-follows and updates disabled.
+- `users`: Strictly owner-only playback and filter preferences (`isExplicitFilterClean`, `volume`, `audioMod`, `updatedAt`) keyed by Firebase Auth UID with zero PII. `list` is disabled; only the owning signed-in user may `get`, `create`, `update`, or `delete` their own document.
 
 ## 2. The Dirty Dozen Payloads (Rejection Targets)
 1. Identity Spoofing: Track, album, wave, or playlist creation with `creatorId != request.auth.uid`.

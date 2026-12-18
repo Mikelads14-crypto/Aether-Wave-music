@@ -687,7 +687,7 @@ export const PublishModal: React.FC<PublishModalProps> = ({ isOpen, onClose, exi
         title: title.trim(),
         artistName: artistName.trim(),
         artistAvatarFile: artistImageFile,
-        artistAvatarUrl: artistImageFile ? undefined : artistImagePreviewUrl,
+        artistAvatarUrl: artistImageFile ? undefined : artistImagePreviewUrl.trim(),
         artistAvatarMediaId: artistImageFile ? undefined : artistAvatarMediaId,
         aboutArtist: aboutArtist.trim(),
         releaseType,
@@ -695,6 +695,7 @@ export const PublishModal: React.FC<PublishModalProps> = ({ isOpen, onClose, exi
         isDeluxe: isDeluxeEdition,
         parentAlbumId: parentAlbumId || undefined,
         coverFile,
+        coverUrl: coverFile ? undefined : coverPreviewUrl.trim(),
         galleryFiles: galleryItems.map((g) => g.file),
         genre: resolvedGenre,
         aiTool: resolvedAiTool,
@@ -1340,7 +1341,12 @@ export const PublishModal: React.FC<PublishModalProps> = ({ isOpen, onClose, exi
                   <div className="flex items-center gap-3.5">
                     <div className="relative w-20 h-20 rounded-xl overflow-hidden border border-neutral-700 bg-neutral-950 shrink-0">
                       <Artwork
-                        src={coverPreviewUrl}
+                        src={
+                          coverPreviewUrl.startsWith('data:') ||
+                          /^https?:\/\/\S+$/i.test(coverPreviewUrl.trim())
+                            ? coverPreviewUrl.trim()
+                            : ''
+                        }
                         alt={title || 'Cover art'}
                         className="w-full h-full object-cover"
                         iconClassName="w-7 h-7 text-neutral-600"
@@ -1385,6 +1391,26 @@ export const PublishModal: React.FC<PublishModalProps> = ({ isOpen, onClose, exi
                       />
                     </label>
                   </div>
+                  <input
+                    type="url"
+                    maxLength={500}
+                    placeholder="Or paste public https:// cover art URL"
+                    aria-label="Cover art image URL"
+                    value={
+                      coverPreviewUrl.startsWith('data:') || coverPreviewUrl.startsWith('blob:')
+                        ? ''
+                        : coverPreviewUrl
+                    }
+                    onChange={(e) => {
+                      setCoverFile(null);
+                      setCoverPreviewUrl(e.target.value);
+                    }}
+                    className="w-full px-3 py-1.5 bg-neutral-950 border border-neutral-800 rounded-lg text-[11px] text-white placeholder-neutral-500 focus:outline-none focus:border-cyan-500"
+                  />
+                  <p className="text-[11px] text-neutral-500">
+                    Files picked from a device stay on this browser until Firebase Storage is
+                    enabled; paste an HTTPS link to display on all devices.
+                  </p>
                 </div>
 
                 {/* Extra Release Images Gallery */}
@@ -1500,7 +1526,12 @@ export const PublishModal: React.FC<PublishModalProps> = ({ isOpen, onClose, exi
                   <div className="sm:col-span-5 flex items-center gap-3">
                     <div className="relative w-16 h-16 rounded-full overflow-hidden border-2 border-neutral-700 shrink-0">
                       <ArtistAvatar
-                        src={artistImagePreviewUrl}
+                        src={
+                          artistImagePreviewUrl.startsWith('data:') ||
+                          /^https?:\/\/\S+$/i.test(artistImagePreviewUrl.trim())
+                            ? artistImagePreviewUrl.trim()
+                            : ''
+                        }
                         name={artistName || 'Artist'}
                         className="w-full h-full rounded-full"
                         textClassName="text-base"
@@ -1556,6 +1587,25 @@ export const PublishModal: React.FC<PublishModalProps> = ({ isOpen, onClose, exi
                     />
                   </div>
                 </div>
+
+                <input
+                  type="url"
+                  maxLength={500}
+                  placeholder="Or paste public https:// artist image URL"
+                  aria-label="Artist image URL"
+                  value={
+                    artistImagePreviewUrl.startsWith('data:') ||
+                    artistImagePreviewUrl.startsWith('blob:')
+                      ? ''
+                      : artistImagePreviewUrl
+                  }
+                  onChange={(e) => {
+                    setArtistImageFile(null);
+                    setArtistAvatarMediaId(undefined);
+                    setArtistImagePreviewUrl(e.target.value);
+                  }}
+                  className="w-full px-3 py-1.5 bg-neutral-950 border border-neutral-800 rounded-lg text-[11px] text-white placeholder-neutral-500 focus:outline-none focus:border-cyan-500"
+                />
 
                 <div className="space-y-1">
                   <label className="text-xs font-mono text-neutral-300">About the Artist</label>

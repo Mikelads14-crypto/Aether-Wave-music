@@ -69,7 +69,9 @@ export const ArtistProfileModal: React.FC<ArtistProfileModalProps> = ({
   const [confirmDeleteTrackId, setConfirmDeleteTrackId] = useState<string | null>(null);
   const [confirmDeleteAlbumId, setConfirmDeleteAlbumId] = useState<string | null>(null);
 
-  const bannerSrc = isEditing ? headerPreview : artist?.headerUrl || '';
+  const isRenderableImg = (u: string) =>
+    u.startsWith('data:') || /^https?:\/\/\S+$/i.test(u.trim());
+  const bannerSrc = isEditing ? (isRenderableImg(headerPreview) ? headerPreview.trim() : '') : artist?.headerUrl || '';
 
   useEffect(() => {
     setIsEditing(false);
@@ -108,8 +110,12 @@ export const ArtistProfileModal: React.FC<ArtistProfileModalProps> = ({
     setHeaderMediaId(savedProfile?.headerMediaId);
     const existingImgs = savedProfile?.galleryImages || [];
     const existingIds = savedProfile?.galleryMediaIds || [];
+    const galleryLen = Math.max(existingImgs.length, existingIds.length);
     setKeptGallery(
-      existingImgs.map((url, idx) => ({ url, mediaId: existingIds[idx] })).filter((x) => Boolean(x.url))
+      Array.from({ length: galleryLen }, (_, idx) => ({
+        url: existingImgs[idx] || '',
+        mediaId: existingIds[idx],
+      })).filter((x) => Boolean(x.url || x.mediaId))
     );
     setAddedGallery([]);
     setIsEditing(true);
@@ -127,10 +133,10 @@ export const ArtistProfileModal: React.FC<ArtistProfileModalProps> = ({
         genre: editGenre.trim(),
         aboutArtist: editAbout.trim(),
         avatarFile,
-        avatarUrl: avatarFile ? undefined : avatarPreview,
+        avatarUrl: avatarFile ? undefined : avatarPreview.trim(),
         avatarMediaId: avatarFile ? undefined : avatarMediaId,
         headerFile,
-        headerUrl: headerFile ? undefined : headerPreview,
+        headerUrl: headerFile ? undefined : headerPreview.trim(),
         headerMediaId: headerFile ? undefined : headerMediaId,
         keptGalleryItems: keptGallery,
         addedGalleryFiles: addedGallery.map((g) => g.file),
@@ -178,7 +184,7 @@ export const ArtistProfileModal: React.FC<ArtistProfileModalProps> = ({
               <div className="flex flex-wrap items-end gap-4">
                 <div className="w-24 h-24 rounded-2xl overflow-hidden border-4 border-neutral-900 bg-neutral-950 shrink-0 shadow-xl">
                   <ArtistAvatar
-                    src={avatarPreview}
+                    src={isRenderableImg(avatarPreview) ? avatarPreview.trim() : ''}
                     name={editName || 'Artist'}
                     className="w-full h-full"
                     textClassName="text-2xl"
@@ -226,6 +232,49 @@ export const ArtistProfileModal: React.FC<ArtistProfileModalProps> = ({
                     />
                   </label>
                 </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <input
+                    type="url"
+                    maxLength={500}
+                    placeholder="Or paste public https:// avatar URL"
+                    aria-label="Artist avatar image URL"
+                    value={
+                      avatarPreview.startsWith('data:') || avatarPreview.startsWith('blob:')
+                        ? ''
+                        : avatarPreview
+                    }
+                    onChange={(e) => {
+                      setAvatarFile(null);
+                      setAvatarMediaId(undefined);
+                      setAvatarPreview(e.target.value);
+                    }}
+                    className="w-full px-3 py-1.5 bg-neutral-950 border border-neutral-800 rounded-lg text-[11px] text-white placeholder-neutral-500 focus:outline-none focus:border-cyan-500"
+                  />
+                  <input
+                    type="url"
+                    maxLength={500}
+                    placeholder="Or paste public https:// banner URL"
+                    aria-label="Artist banner image URL"
+                    value={
+                      headerPreview.startsWith('data:') || headerPreview.startsWith('blob:')
+                        ? ''
+                        : headerPreview
+                    }
+                    onChange={(e) => {
+                      setHeaderFile(null);
+                      setHeaderMediaId(undefined);
+                      setHeaderPreview(e.target.value);
+                    }}
+                    className="w-full px-3 py-1.5 bg-neutral-950 border border-neutral-800 rounded-lg text-[11px] text-white placeholder-neutral-500 focus:outline-none focus:border-violet-500"
+                  />
+                </div>
+                <p className="text-[11px] text-neutral-500">
+                  Files picked from a device stay on this browser until Firebase Storage is enabled;
+                  paste an HTTPS link to display on all devices.
+                </p>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -317,21 +366,28 @@ export const ArtistProfileModal: React.FC<ArtistProfileModalProps> = ({
                   </label>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  {keptGallery.map((item, idx) => (
-                    <div
-                      key={`kept-${idx}`}
-                      className="relative w-16 h-16 rounded-lg overflow-hidden border border-neutral-700"
-                    >
-                      <img src={item.url} alt="Gallery" className="w-full h-full object-cover" />
-                      <button
-                        type="button"
-                        onClick={() => setKeptGallery((prev) => prev.filter((_, i) => i !== idx))}
-                        className="absolute top-0.5 right-0.5 p-0.5 rounded-full bg-neutral-950/85 text-white hover:text-red-400"
+                  {keptGallery.map((item, idx) =>
+                    item.url ? (
+                      <div
+                        key={`kept-${idx}`}
+                        className="relative w-16 h-16 rounded-lg overflow-hidden border border-neutral-700"
                       >
-                        <X className="w-3 h-3" />
-                      </button>
-                    </div>
-                  ))}
+                        <img
+                          src={item.url}
+                          alt="Gallery"
+                          referrerPolicy={item.url.startsWith('http') ? 'no-referrer' : undefined}
+                          className="w-full h-full object-cover"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setKeptGallery((prev) => prev.filter((_, i) => i !== idx))}
+                          className="absolute top-0.5 right-0.5 p-0.5 rounded-full bg-neutral-950/85 text-white hover:text-red-400"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    ) : null
+                  )}
                   {addedGallery.map((item, idx) => (
                     <div
                       key={`new-${idx}`}
@@ -348,6 +404,16 @@ export const ArtistProfileModal: React.FC<ArtistProfileModalProps> = ({
                     </div>
                   ))}
                 </div>
+                {keptGallery.some((item) => !item.url && Boolean(item.mediaId)) && (
+                  <p className="text-[11px] text-neutral-500">
+                    {keptGallery.filter((item) => !item.url && Boolean(item.mediaId)).length}{' '}
+                    gallery{' '}
+                    {keptGallery.filter((item) => !item.url && Boolean(item.mediaId)).length === 1
+                      ? 'photo'
+                      : 'photos'}{' '}
+                    stored on another device will be preserved.
+                  </p>
+                )}
               </div>
 
               <div className="flex justify-end gap-2 pt-2 border-t border-neutral-800">

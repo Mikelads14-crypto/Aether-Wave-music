@@ -467,5 +467,26 @@ service cloud.firestore {
       allow update: if false;
       allow delete: if isSignedIn() && isValidId(followId) && existing().followerId == request.auth.uid;
     }
+
+    // PRIVATE USER PREFERENCES (owner-only, zero PII)
+    function isValidUserPrefs(data) {
+      return data.keys().hasOnly(['isExplicitFilterClean', 'volume', 'audioMod', 'updatedAt']) &&
+             isOptBool(data, 'isExplicitFilterClean') &&
+             (!('volume' in data) || (data.volume is number && data.volume >= 0 && data.volume <= 1)) &&
+             (!('audioMod' in data) ||
+              (data.audioMod is map &&
+               data.audioMod.keys().size() <= 20 &&
+               (!('eq' in data.audioMod) || (data.audioMod.eq is map && data.audioMod.eq.keys().size() <= 10)))) &&
+             isOptString(data, 'updatedAt', 60);
+    }
+
+    match /users/{userId} {
+      allow get, delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if false;
+      allow create, update: if isSignedIn() &&
+                            isValidId(userId) &&
+                            request.auth.uid == userId &&
+                            isValidUserPrefs(incoming());
+    }
   }
 }

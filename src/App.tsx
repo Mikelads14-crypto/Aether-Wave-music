@@ -19,7 +19,7 @@ import { AddToPlaylistModal } from './components/AddToPlaylistModal';
 import { ArtistProfileModal } from './components/ArtistProfileModal';
 import { AuthGate } from './components/AuthGate';
 import { Track, Album, Artist } from './types/music';
-import { Radio, AlertTriangle, X, RefreshCw, UploadCloud } from 'lucide-react';
+import { Radio, AlertTriangle, X, RefreshCw, UploadCloud, HardDrive, LogIn } from 'lucide-react';
 
 interface ErrorBoundaryState {
   hasError: boolean;
@@ -77,6 +77,8 @@ function MainApp() {
     artistProfiles,
     getFollowerCount,
     followedArtistIds,
+    authError,
+    clearAuthError,
     syncError,
     clearSyncError,
     isLocalOnlySession,
@@ -85,6 +87,7 @@ function MainApp() {
     legacyLocalCount,
     syncNow,
     claimAndSyncLegacyLocal,
+    signInWithGoogle,
   } = useMusic();
   const [currentTab, setCurrentTab] = useState<string>('explore');
   const [isPublishOpen, setIsPublishOpen] = useState(false);
@@ -235,6 +238,46 @@ function MainApp() {
       />
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 pt-6 pb-28">
+        {isLocalOnlySession && (
+          <div
+            role="status"
+            className="mb-5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-violet-950/45 border border-violet-800/60 text-violet-100 text-xs"
+          >
+            <div className="flex items-start sm:items-center gap-2 min-w-0">
+              <HardDrive className="w-4 h-4 text-violet-400 shrink-0 mt-0.5 sm:mt-0" />
+              <span className="break-words">
+                Local-only preview. Changes stay on this browser and will not sync to your Google
+                account until you sign in.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => void signInWithGoogle()}
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-neutral-950 font-bold transition-colors shrink-0 ml-auto"
+            >
+              <LogIn className="w-3 h-3" />
+              <span>Sign In with Google</span>
+            </button>
+          </div>
+        )}
+
+        {isLocalOnlySession && authError && (
+          <div
+            role="alert"
+            className="mb-5 flex items-start sm:items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-red-950/45 border border-red-800/60 text-red-200 text-xs"
+          >
+            <span className="break-words">{authError}</span>
+            <button
+              type="button"
+              onClick={clearAuthError}
+              aria-label="Dismiss sign-in error"
+              className="p-1 text-red-300/80 hover:text-red-100 rounded transition-colors shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
         {syncError && (
           <div
             role="status"

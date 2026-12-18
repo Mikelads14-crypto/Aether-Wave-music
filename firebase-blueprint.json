@@ -173,6 +173,17 @@
         "createdAt": { "type": "string", "maxLength": 60 }
       },
       "required": ["trackId", "trackTitle", "artistName", "creatorId", "duration", "likes", "views", "isExplicit"]
+    },
+    "userPrefs": {
+      "title": "User Preferences",
+      "description": "Private owner-only listener playback and content-filter preferences synced per Google account (zero PII)",
+      "type": "object",
+      "properties": {
+        "isExplicitFilterClean": { "type": "boolean" },
+        "volume": { "type": "number" },
+        "audioMod": { "type": "object" },
+        "updatedAt": { "type": "string", "maxLength": 60 }
+      }
     }
   },
   "firestore": {
@@ -203,6 +214,10 @@
     "/waves/{waveId}": {
       "schema": "wave",
       "description": "Public short-form Song Wave videos attached to published tracks"
+    },
+    "/users/{userId}": {
+      "schema": "userPrefs",
+      "description": "Private owner-only listener preferences keyed by Firebase Auth UID (no PII)"
     }
   }
 }
